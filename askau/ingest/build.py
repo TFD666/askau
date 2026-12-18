@@ -197,6 +197,15 @@ def build(snapshot: str, out_dir: str):
         if doc_chunks == 0:
             rep["docs_without_text"] += 1
 
+    # site-wide boilerplate (app promos, "why bank with us" blocks) repeats across many pages: drop it
+    boiler = {c["id"] for c in chunks if c.get("also_on", 0) >= 4}
+    if boiler:
+        rep["boilerplate_chunks_dropped"] = len(boiler)
+        chunks = [c for c in chunks if c["id"] not in boiler]
+        facts = [x for x in facts if x["chunk_id"] not in boiler]
+        rep["chunks"] = len(chunks)
+    for c in chunks:
+        c.pop("also_on", None)
     with open(os.path.join(out_dir, "chunks.jsonl"), "w", encoding="utf-8") as f:
         for c in chunks:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")

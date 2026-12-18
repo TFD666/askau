@@ -148,12 +148,18 @@
     d.appendChild(el("span", "badge b-" + st, labels[st] || st));
     d.appendChild(el("br"));
     const body = el("div"); renderAnswer(body, res.answer || "", res.sources); d.appendChild(body);
-    const srcs = (res.sources || []).filter(s => safeUrl(s.url));
+    // one entry per page; several citation numbers can point to the same page
+    const byUrl = new Map();
+    (res.sources || []).filter(s => safeUrl(s.url)).forEach((s, i) => {
+      const k = s.url; if (!byUrl.has(k)) byUrl.set(k, Object.assign({}, s, { ns: [] }));
+      byUrl.get(k).ns.push(s.n || i + 1);
+    });
+    const srcs = [...byUrl.values()];
     if (srcs.length) {
       const box = el("div", "sources");
-      srcs.forEach((s, i) => {
+      srcs.forEach((s) => {
         const det = el("details"); const sum = el("summary");
-        sum.appendChild(el("span", null, (s.n || i + 1) + ". "));
+        sum.appendChild(el("span", null, s.ns.join(", ") + ". "));
         const a = el("a", null, s.title || s.url); a.href = safeUrl(s.url); a.target = "_blank"; a.rel = "noopener noreferrer";
         sum.appendChild(a); det.appendChild(sum);
         if (s.section) det.appendChild(el("div", "snip", s.section + (s.page ? " · page " + s.page : "")));
