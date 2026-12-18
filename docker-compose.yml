@@ -1,0 +1,9 @@
+services:
+  askau:
+    build: .
+    ports: ["8000:8000"]
+    env_file: [.env]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 4g
+    restart: unless-stopped

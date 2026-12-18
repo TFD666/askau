@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AskAU admin</title>
+<style>
+ body{font:14px/1.5 system-ui,sans-serif;margin:0;background:#f6f5f8;color:#222}
+ .wrap{max-width:1000px;margin:0 auto;padding:24px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}
+ .card{background:#fff;border:1px solid #e3e0ea;border-radius:12px;padding:12px}
+ .k{font-size:12px;color:#666}.v{font-size:22px;font-weight:700}
+ pre{background:#fff;border:1px solid #e3e0ea;border-radius:12px;padding:12px;overflow:auto;max-height:420px}
+ input,button{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #bbb}
+ button{background:#6d2077;color:#fff;border:none;cursor:pointer}
+</style>
+</head>
+<body><div class="wrap">
+<h1>AskAU admin (read-only)</h1>
+<p>Crawl status, ingest quality and live traffic. The token is printed in the server log at start-up.</p>
+<form id="f"><label>Admin token <input id="tok" type="password" autocomplete="off"></label> <button>Load</button></form>
+<div class="grid" id="cards"></div>
+<h3>Raw status</h3><pre id="raw">Not loaded.</pre>
+<script>
+"use strict";
+const f=document.getElementById("f"),cards=document.getElementById("cards"),raw=document.getElementById("raw");
+function card(k,v){const d=document.createElement("div");d.className="card";const a=document.createElement("div");a.className="k";a.textContent=k;
+ const b=document.createElement("div");b.className="v";b.textContent=v==null?"–":String(v);d.append(a,b);cards.append(d);}
+f.addEventListener("submit",async e=>{e.preventDefault();cards.textContent="";
+ const r=await fetch("/v1/admin/status",{headers:{Authorization:"Bearer "+document.getElementById("tok").value}});
+ if(!r.ok){raw.textContent="Error "+r.status;return;}
+ const s=await r.json(); raw.textContent=JSON.stringify(s,null,2);
+ const c=s.crawl||{},i=s.ingest||{},t=s.traffic||{};
+ card("Pages crawled",c.fetched);card("Crawl errors",c.errors);card("Redirects",c.redirects);card("Exact duplicates",c.duplicates);
+ card("Last crawl finished",(c.finished_at||"").replace("T"," ").slice(0,16));card("Chunks indexed",i.chunks);
+ card("Duplicate chunks dropped",i.dup_chunks_dropped);card("Facts (rates/fees rows)",i.facts);card("Index built",(s.index||{}).built_at);
+ card("Requests",t.requests);card("Latency p50 ms",t.latency_p50_ms);card("Latency p95 ms",t.latency_p95_ms);
+ card("Guard events",Object.values(t.guards||{}).reduce((a,b)=>a+b,0));card("👍 / 👎",((t.feedback||{}).up||0)+" / "+((t.feedback||{}).down||0));
+});
+</script>
+</div></body></html>

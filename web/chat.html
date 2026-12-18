@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AskAU</title>
+<style>
+  :root { --brand: #6d2077; --brand-ink: #ffffff; --bg: #ffffff; --ink: #1d1d1f; --muted: #5b5b66; --line: #e4e4ea;
+          --bot: #f4f2f7; --user: #6d2077; --ok: #0a7a3d; --warn: #9a5b00; --radius: 14px; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+         color: var(--ink); background: var(--bg); display: flex; flex-direction: column; }
+  header { background: var(--brand); color: var(--brand-ink); padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 16px; margin: 0; flex: 1; }
+  header .sub { font-size: 12px; opacity: .85; display: block; font-weight: 400; }
+  header select, header button { background: transparent; color: var(--brand-ink); border: 1px solid rgba(255,255,255,.55);
+         border-radius: 8px; padding: 4px 6px; font-size: 13px; }
+  header select option { color: #000; }
+  #log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 88%; padding: 10px 12px; border-radius: var(--radius); white-space: pre-wrap; word-wrap: break-word; }
+  .bot { background: var(--bot); align-self: flex-start; border-bottom-left-radius: 4px; }
+  .user { background: var(--user); color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
+  .msg ul { margin: 4px 0; padding-left: 18px; white-space: normal; }
+  .cite { font-size: 11px; vertical-align: super; margin-left: 1px; color: var(--brand); text-decoration: none; font-weight: 700; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; margin-bottom: 6px; border: 1px solid; }
+  .b-routed { color: var(--warn); } .b-refused { color: #b00020; } .b-not_found { color: var(--muted); } .b-answered { color: var(--ok); }
+  .sources { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; white-space: normal; }
+  .sources details { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font-size: 13px; }
+  .sources summary { cursor: pointer; }
+  .sources a { color: var(--brand); }
+  .snip { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--brand); color: var(--brand); background: #fff; border-radius: 16px; padding: 6px 10px;
+          font-size: 13px; cursor: pointer; }
+  .chip:hover, .chip:focus-visible { background: var(--brand); color: #fff; }
+  .meta { font-size: 11px; color: var(--muted); margin-top: 6px; display: flex; gap: 8px; align-items: center; white-space: normal; }
+  .meta button { border: none; background: none; cursor: pointer; font-size: 14px; padding: 2px; }
+  form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); background: #fff; }
+  #q { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 22px; min-width: 0; }
+  #q:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .round { width: 42px; height: 42px; border-radius: 50%; border: none; background: var(--brand); color: #fff; font-size: 18px; cursor: pointer; flex: none; }
+  .round.secondary { background: #fff; color: var(--brand); border: 1px solid var(--brand); }
+  .round.listening { background: #c62828; color: #fff; border-color: #c62828; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .6; } }
+  .note { font-size: 11px; color: var(--muted); text-align: center; padding: 0 10px 8px; }
+  .typing { color: var(--muted); font-style: italic; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (prefers-reduced-motion: reduce) { .round.listening { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">AskAU <span class="sub" id="subtitle">Answers from AU Small Finance Bank's website</span></h1>
+  <label class="sr-only" for="lang">Language</label>
+  <select id="lang" aria-label="Language">
+    <option value="en">English</option>
+    <option value="hi">हिंदी</option>
+    <option value="hinglish">Hinglish</option>
+  </select>
+  <button id="reset" type="button" aria-label="Start a new conversation" title="New chat">↺</button>
+</header>
+<main id="log" role="log" aria-live="polite" aria-relevant="additions"></main>
+<form id="f" autocomplete="off">
+  <label class="sr-only" for="q">Type your question</label>
+  <input id="q" maxlength="1000" placeholder="Ask about accounts, FDs, loans, cards…" />
+  <button class="round secondary" id="mic" type="button" aria-label="Speak your question" title="Speak">🎤</button>
+  <button class="round" type="submit" aria-label="Send">➤</button>
+</form>
+<div class="note" id="note">Never share OTP, PIN, CVV or passwords. AskAU only gives general information and cannot do transactions.</div>
+<script>
+(function () {
+  "use strict";
+  const params = new URLSearchParams(location.search);
+  const API = params.get("api") || "";
+  const color = params.get("color");
+  if (color && /^#[0-9a-fA-F]{3,8}$/.test(color)) document.documentElement.style.setProperty("--brand", color);
+  if (params.get("title")) document.getElementById("title").firstChild.nodeValue = params.get("title").slice(0, 40) + " ";
+
+  const T = {
+    en: { hello: "Hi! I answer questions using AU Small Finance Bank's public website, with links to the source. How can I help?",
+          sugg: ["Which savings account suits me?", "Documents needed to open a savings account", "What are FD interest rates for senior citizens?",
+                 "Latest schedule of charges", "I think I was scammed, what should I do?"],
+          journeys: ["Open an account", "Fixed deposits", "Loans", "Credit & debit cards", "Safe banking"],
+          ph: "Ask about accounts, FDs, loans, cards…", src: "Sources", fresh: "page captured", helpful: "Was this helpful?", typing: "Looking it up…" },
+    hi: { hello: "नमस्ते! मैं AU Small Finance Bank की सार्वजनिक वेबसाइट से जवाब देता हूँ, स्रोत लिंक के साथ। मैं कैसे मदद करूँ?",
+          sugg: ["बचत खाता खोलने के लिए कौन से दस्तावेज़ चाहिए?", "वरिष्ठ नागरिकों के लिए FD ब्याज दर क्या है?", "डिजिटल बैंकिंग यूनिट क्या है?", "धोखाधड़ी होने पर क्या करें?"],
+          journeys: ["खाता खोलें", "सावधि जमा (FD)", "लोन", "कार्ड", "सुरक्षित बैंकिंग"],
+          ph: "खाते, FD, लोन, कार्ड के बारे में पूछें…", src: "स्रोत", fresh: "पेज लिया गया", helpful: "क्या यह मददगार था?", typing: "खोज रहा हूँ…" },
+    hinglish: { hello: "Namaste! Main AU Small Finance Bank ki public website se jawab deta hoon, source link ke saath. Kya jaanna hai?",
+          sugg: ["Savings account kholne ke liye kya documents chahiye?", "FD pe byaj dar kitni hai?", "Home loan ke liye eligibility kya hai?", "Credit card ka annual fee kitna hai?"],
+          journeys: ["Account kholna", "FD", "Loan", "Cards", "Safe banking"],
+          ph: "Accounts, FD, loan, cards ke baare mein poochiye…", src: "Sources", fresh: "page liya gaya", helpful: "Kya yeh madadgaar tha?", typing: "Dhoondh raha hoon…" }
+  };
+  const JOURNEY_Q = {
+    "Open an account": "How can I open a savings account with AU and what documents are needed?",
+    "Fixed deposits": "What fixed deposit options does AU offer and what are the interest rates?",
+    "Loans": "What types of loans does AU Small Finance Bank offer?",
+    "Credit & debit cards": "What credit cards does AU offer and what are their key benefits?",
+    "Safe banking": "How can I protect myself from banking fraud?",
+  };
+
+  const log = document.getElementById("log"), q = document.getElementById("q"), langSel = document.getElementById("lang");
+  let sid = null;
+  try { sid = sessionStorage.getItem("askau_sid"); } catch (e) {}
+  let lang = params.get("lang") || "en";
+  if (!T[lang]) lang = "en";
+  langSel.value = lang;
+
+  function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function safeUrl(u) { try { const x = new URL(u); return x.protocol === "https:" ? x.href : null; } catch (e) { return null; } }
+  function scroll() { log.scrollTop = log.scrollHeight; }
+
+  // Render answer text safely: plain text, "- " bullets, [n] citation markers -> links. No innerHTML.
+  function renderAnswer(container, text, sources) {
+    const byN = {}; (sources || []).forEach(s => { if (s.n) byN[s.n] = s; });
+    const lines = text.split("\n");
+    let ul = null;
+    lines.forEach(line => {
+      const isBullet = /^\s*[-•*]\s+/.test(line);
+      const target = isBullet ? (ul || (ul = container.appendChild(el("ul")))).appendChild(el("li")) : container;
+      if (!isBullet) { ul = null; if (container.childNodes.length) container.appendChild(document.createTextNode("\n")); }
+      const body = isBullet ? line.replace(/^\s*[-•*]\s+/, "") : line;
+      body.split(/(\[\d+\])/).forEach(part => {
+        const m = part.match(/^\[(\d+)\]$/);
+        if (m) {
+          const s = byN[+m[1]]; const href = s && safeUrl(s.url);
+          const a = el(href ? "a" : "span", "cite", m[1]);
+          if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = s.title; a.setAttribute("aria-label", "Source " + m[1] + ": " + s.title); }
+          target.appendChild(a);
+        } else if (part) {
+          // bold **x** -> strong
+          part.split(/(\*\*[^*]+\*\*)/).forEach(p2 => {
+            const b = p2.match(/^\*\*([^*]+)\*\*$/);
+            target.appendChild(b ? el("strong", null, b[1]) : document.createTextNode(p2));
+          });
+        }
+      });
+    });
+  }
+
+  function addUser(text) { log.appendChild(el("div", "msg user", text)); scroll(); }
+
+  function addBot(res) {
+    const d = el("div", "msg bot");
+    const st = res.status || "answered";
+    const labels = { routed: "Secure channel", refused: "Can't help with that", not_found: "Not on the website", answered: "From AU's website", clarify: "From AU's website" };
+    d.appendChild(el("span", "badge b-" + st, labels[st] || st));
+    d.appendChild(el("br"));
+    const body = el("div"); renderAnswer(body, res.answer || "", res.sources); d.appendChild(body);
+    const srcs = (res.sources || []).filter(s => safeUrl(s.url));
+    if (srcs.length) {
+      const box = el("div", "sources");
+      srcs.forEach((s, i) => {
+        const det = el("details"); const sum = el("summary");
+        sum.appendChild(el("span", null, (s.n || i + 1) + ". "));
+        const a = el("a", null, s.title || s.url); a.href = safeUrl(s.url); a.target = "_blank"; a.rel = "noopener noreferrer";
+        sum.appendChild(a); det.appendChild(sum);
+        if (s.section) det.appendChild(el("div", "snip", s.section + (s.page ? " · page " + s.page : "")));
+        if (s.snippet) det.appendChild(el("div", "snip", "“" + s.snippet + "…”"));
+        if (s.fetched_at) det.appendChild(el("div", "snip", T[lang].fresh + ": " + s.fetched_at.slice(0, 10)));
+        box.appendChild(det);
+      });
+      d.appendChild(box);
+    }
+    const meta = el("div", "meta");
+    meta.appendChild(el("span", null, T[lang].helpful));
+    [["👍", true], ["👎", false]].forEach(([e, v]) => {
+      const b = el("button", null, e); b.type = "button"; b.setAttribute("aria-label", v ? "Helpful" : "Not helpful");
+      b.addEventListener("click", () => { fetch(API + "/v1/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sid || "none", helpful: v }) }).catch(() => {}); meta.textContent = "✓"; });
+      meta.appendChild(b);
+    });
+    if (res.latency_ms != null) meta.appendChild(el("span", null, (res.latency_ms / 1000).toFixed(1) + "s"));
+    d.appendChild(meta);
+    log.appendChild(d);
+    if (res.follow_ups && res.follow_ups.length) chips(res.follow_ups.slice(0, 3));
+    scroll();
+  }
+
+  function chips(list, map) {
+    const c = el("div", "chips");
+    list.forEach(t => { const b = el("button", "chip", t); b.type = "button"; b.addEventListener("click", () => ask(map && map[t] || t)); c.appendChild(b); });
+    log.appendChild(c); scroll();
+  }
+
+  function greet() {
+    log.textContent = "";
+    log.appendChild(el("div", "msg bot", T[lang].hello));
+    chips(T[lang].journeys, lang === "en" ? JOURNEY_Q : null);
+    chips(T[lang].sugg);
+    q.placeholder = T[lang].ph;
+  }
+
+  let busy = false;
+  async function ask(text) {
+    text = (text || "").trim();
+    if (!text || busy) return;
+    busy = true; addUser(text); q.value = "";
+    const t = el("div", "msg bot typing", T[lang].typing); log.appendChild(t); scroll();
+    try {
+      const r = await fetch(API + "/v1/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, session_id: sid }) });
+      const res = r.ok ? await r.json() : { status: "refused", answer: r.status === 429 ? "Too many requests. Please wait a minute." : "Sorry, something went wrong." };
+      if (res.session_id) { sid = res.session_id; try { sessionStorage.setItem("askau_sid", sid); } catch (e) {} }
+      t.remove(); addBot(res);
+    } catch (e) { t.remove(); addBot({ status: "refused", answer: "Can't reach AskAU right now. Please try again." }); }
+    busy = false; q.focus();
+  }
+
+  document.getElementById("f").addEventListener("submit", e => { e.preventDefault(); ask(q.value); });
+  langSel.addEventListener("change", () => { lang = langSel.value; greet(); });
+  document.getElementById("reset").addEventListener("click", () => { sid = null; try { sessionStorage.removeItem("askau_sid"); } catch (e) {} greet(); });
+
+  // Voice input: browser speech recognition (audio handled by the browser; nothing is stored by AskAU)
+  const mic = document.getElementById("mic");
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { mic.disabled = true; mic.title = "Voice input is not supported in this browser"; mic.style.opacity = .4; }
+  else {
+    let rec = null;
+    mic.addEventListener("click", () => {
+      if (rec) { rec.stop(); return; }
+      rec = new SR(); rec.lang = lang === "en" ? "en-IN" : "hi-IN"; rec.interimResults = true; rec.maxAlternatives = 1;
+      mic.classList.add("listening"); mic.setAttribute("aria-label", "Stop listening");
+      let finalText = "";
+      rec.onresult = ev => { let s = ""; for (const r of ev.results) { s += r[0].transcript; if (r.isFinal) finalText = s; } q.value = s; };
+      rec.onend = () => { mic.classList.remove("listening"); mic.setAttribute("aria-label", "Speak your question"); rec = null; if (finalText) ask(finalText); };
+      rec.onerror = () => { mic.classList.remove("listening"); rec = null; };
+      rec.start();
+    });
+  }
+  greet();
+})();
+</script>
+</body>
+</html>

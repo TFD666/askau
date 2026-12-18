@@ -1,0 +1,13 @@
+# Runtime (Python 3.10-3.13). CPU only; no GPU needed.
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+pydantic==2.14.4
+httpx==0.29.0
+numpy==2.5.5
+rapidfuzz==4.0.1
+sentence-transformers==6.3.0
+torch==2.16.0
+transformers==5.27.1
+# Ingest only (rebuilding the index from a fresh crawl)
+selectolax==1.0.2
+pdfplumber==0.11.11
