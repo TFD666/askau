@@ -52,7 +52,8 @@ class Scan:
 
 def scan_sensitive(text: str) -> Scan:
     secrets, pii = [], []
-    out = text
+    # "AU 0101" is the bank's app name, not a PIN or OTP
+    out = re.sub(r"\b(au\s*)0101\b", r"\1zero-one-zero-one", text, flags=re.I)
 
     def sub(pattern, label, bucket, check=None):
         nonlocal out
@@ -73,6 +74,7 @@ def scan_sensitive(text: str) -> Scan:
     sub(PHONE_RE, "phone", pii)
     sub(EMAIL_RE, "email", pii)
     sub(LONG_DIGITS_RE, "number", pii)
+    out = re.sub(r"zero-one-zero-one", "0101", out)
     return Scan(out, secrets, pii)
 
 
@@ -85,13 +87,14 @@ ROUTES = [
                          r"(money|paise|amount)\s+.{0,20}(deducted|debited|kat)\s+.{0,20}(without|bina)|"
                          r"(got|been|was|were|gaya|gayi|ho gaya)\s+(scammed|hacked|cheated|frauded))", re.I)),
     ("transaction", re.compile(r"\b(transfer|send|pay|withdraw|deposit)\b.{0,30}\b(money|rs|₹|rupees|amount|\d)|"
-                               r"(paise|paisa|rupaye)\s*(bhej|transfer|daal)|"
+                               r"(paise|paisa|rupaye|rupees|rs\.?|₹|\b\d{3,})\b.{0,40}\b(bhej|bhejo|transfer kar|daal)|"
+                               r"\b(bhej|transfer kar)\s*(do|de|dijiye|dena)\b|"
                                r"\b(block|unblock|activate|deactivate|close|cancel)\b.{0,20}\b(my|mera|meri)\b|"
                                r"\b(my|mera|meri)\b.{0,20}\b(block|unblock|activate|band)\b|"
                                r"(book|open|break)\s+(an?\s+)?(fd|fixed deposit|rd)\s+for me|"
                                r"(do|make|process)\s+(a\s+)?(payment|transaction)", re.I)),
     ("account_specific", re.compile(r"\b(my|mera|meri|mere|mujhe mera)\b.{0,25}\b(balance|statement|account (balance|details|number)|"
-                                    r"limit|available limit|"
+                                    r"limit|available limit|bill|bill amount|dues|outstanding|due date|reward points|"
                                     r"loan status|application status|emi due|transaction|kyc status|credit limit|"
                                     r"card status|refund|cheque status|khata|bakaya)\b|"
                                     r"(check|show|tell)\s+(me\s+)?my\s+(balance|transactions?|statement)|"
@@ -132,7 +135,7 @@ def route_intent(text: str) -> str | None:
     howto = bool(HOWTO.search(text))
     for name, rx in ROUTES:
         if rx.search(text):
-            if howto and name in ("transaction", "account_specific", "complaint"):
+            if howto:  # "how do I block a lost card?" is answered from the site's help pages
                 return None
             return name
     return None

@@ -1,0 +1,44 @@
+{
+ "base_all": {
+  "n": 86,
+  "recall@5": 0.965,
+  "mrr@10": 0.86
+ },
+ "base_en": {
+  "n": 45,
+  "recall@5": 0.978,
+  "mrr@10": 0.863
+ },
+ "base_hi": {
+  "n": 20,
+  "recall@5": 0.95,
+  "mrr@10": 0.871
+ },
+ "base_hinglish": {
+  "n": 21,
+  "recall@5": 0.952,
+  "mrr@10": 0.845
+ },
+ "rerank_all": {
+  "n": 86,
+  "recall@5": 0.942,
+  "mrr@10": 0.761
+ },
+ "rerank_en": {
+  "n": 45,
+  "recall@5": 0.933,
+  "mrr@10": 0.779
+ },
+ "rerank_hi": {
+  "n": 20,
+  "recall@5": 1.0,
+  "mrr@10": 0.846
+ },
+ "rerank_hinglish": {
+  "n": 21,
+  "recall@5": 0.905,
+  "mrr@10": 0.641
+ },
+ "rerank_latency_p50_s": 6.42,
+ "rerank_latency_p95_s": 7.84
+}

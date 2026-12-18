@@ -95,9 +95,9 @@ const HEX = THEME.colors;
   // 4. Demo screenshots
   sec("Demo");
   s = add("CONTENT", "Demo");
-  s.addText("Same quality in English, हिंदी and Hinglish, always with sources", { placeholder: "title", fontSize: 30 });
-  [["demo_en.png", "English: options with exact balances, then a clarifying question"],
-   ["demo_hi.png", "Hindi: answer in Devanagari, cited to the DBU page"],
+  s.addText("Same quality in English, हिंदी and Hinglish", { placeholder: "title", fontSize: 30 });
+  [["demo_en.png", "English: low-balance options, each with its source"],
+   ["demo_hi.png", "Hindi: senior-citizen FD rates in Devanagari, cited"],
    ["demo_hg.png", "Hinglish: home loan eligibility in the user's own mix"]].forEach(([f, cap], i) => {
     const x = 0.7 + i * 4.15;
     if (fs.existsSync(shot(f))) s.addImage({ path: shot(f), x: x + 0.16, y: 1.35, w: 2.63, h: 5.0, objectName: `shot${i}`, altText: cap,
@@ -133,9 +133,9 @@ const HEX = THEME.colors;
               ["LLM via gateway", "Gemini / ChatGPT / Bedrock", HEX.lt2, HEX.dk1]];
   on.forEach(([a, b, f, ink], i) => { stage(`on${i}`, a, b, 0.6 + i * 2.5, 3.55, 2.15, f, ink); if (i) arrow(`onA${i}`, 0.6 + i * 2.5 - 0.33, 4.05, 0.6 + i * 2.5 - 0.02, 4.05); });
   stage("ver", "Verifier", "citations valid · every number in source · output guard", 6.6, 5.1, 3.4, HEX.accent2, HEX.lt1);
-  stage("ans", "Answer + sources", "or quote the source if checks fail", 10.4, 5.1, 2.35, HEX.dk1, HEX.lt1);
+  stage("ans", "Answer + sources", "or search-only links if checks fail", 10.4, 5.1, 2.35, HEX.dk1, HEX.lt1);
   arrow("vA1", 11.6, 4.55, 8.6, 5.1); arrow("vA2", 10.0, 5.6, 10.4, 5.6);
-  txt(s, "archNote", "Model-agnostic: provider is configuration. With no key at all, AskAU still answers by quoting the source lines.", 0.6, 6.35, 6.0, 0.6, { fontSize: 13, color: C.accent4, italic: true });
+  txt(s, "archNote", "Model-agnostic: provider is configuration. If the model is down, AskAU shows the right AU pages instead of guessing.", 0.6, 6.35, 6.0, 0.6, { fontSize: 13, color: C.accent4, italic: true });
 
   // 7. Data
   s = add("CONTENT", "How it works");
@@ -197,13 +197,35 @@ const HEX = THEME.colors;
     [{ text: "Latency p50 / p95", options: { bold: true } }, "", `${(M.p50 / 1000).toFixed(1)} s / ${(M.p95 / 1000).toFixed(1)} s`],
   ], { x: 7.4, y: 3.45, w: 5.3, colW: [2.7, 0.8, 1.8], fontSize: 13, color: HEX.dk2, border: { type: "solid", color: "E3E6EE", pt: 0.75 }, fill: { color: "FFFFFF" }, objectName: "groupTable" });
 
+  // 9b. Measured choices
+  s = add("CONTENT", "Results");
+  s.addText("Choices we measured instead of assumed", { placeholder: "title" });
+  const hdr = (t) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: HEX.dk1 } } });
+  s.addTable([
+    [hdr("Model (free tier)"), hdr("Right behaviour"), hdr("Citation accuracy"), hdr("Numbers not in source"), hdr("Latency p50 / p95")],
+    ...(M.bakeoff || []).map((b, i) => [{ text: b.model + (i === 0 ? "  (default)" : ""), options: { bold: i === 0 } }, pct(b.behaviour), pct(b.citation),
+       pct(b.unsupported_num), `${(b.p50 / 1000).toFixed(1)} s / ${(b.p95 / 1000).toFixed(1)} s`]),
+  ], { x: 0.6, y: 1.55, w: 12.1, colW: [3.5, 2.1, 2.1, 2.3, 2.1], fontSize: 15, color: HEX.dk2, border: { type: "solid", color: "E3E6EE", pt: 0.75 }, fill: { color: "FFFFFF" }, objectName: "bakeoffTable" });
+  const R = M.rerank;
+  const cards = [
+    ["Faster model by default", `Same index and prompts. The lighter model answers in ${((M.bakeoff?.[0]?.p50 ?? 0) / 1000).toFixed(1)} s median and cites more accurately; the other is kept as a hedged fallback.`],
+    ["Reranker: measured, left off", R ? `A cross-encoder (bge-reranker-v2-m3) lowered MRR@10 from ${R.base_mrr.toFixed(2)} to ${R.rr_mrr.toFixed(2)} and added ${R.rr_latency_s.toFixed(1)} s per query on CPU.` : "Not measured."],
+    ["Safe when the model fails", "If the model is slow, down or fails the number check twice, AskAU shows the most relevant AU pages only. It never switches to a weaker guess."],
+  ];
+  cards.forEach(([h, b], i) => {
+    const x = 0.6 + i * 4.1;
+    box(s, `mc${i}`, x, 3.0, 3.9, 2.1, HEX.lt2);
+    txt(s, `mcH${i}`, h, x + 0.25, 3.2, 3.4, 0.5, { fontSize: 17, bold: true, fontFace: "Cambria" });
+    txt(s, `mcB${i}`, b, x + 0.25, 3.75, 3.4, 2.0, { fontSize: 14, color: C.text2, valign: "top" });
+  });
+
   s = add("CONTENT", "Results");
   s.addText("How we measured, and what the numbers don't prove yet", { placeholder: "title" });
   s.addText([
     { text: "Dataset: ", options: { bold: true } }, { text: M.dataset_note, options: { breakLine: true } },
     { text: "Scoring: ", options: { bold: true } }, { text: "deterministic. Recall@K and MRR use page-level gold URLs; citation accuracy = a cited page is a gold page; numbers are re-checked against the cited text by an independent script; 95% bootstrap CIs in the repo.", options: { breakLine: true } },
     { text: "Holdout: ", options: { bold: true } }, { text: M.holdout_note, options: { breakLine: true } },
-    { text: "Limits: ", options: { bold: true } }, { text: "small set written by one person; page-level not passage-level gold; no human rating of answer quality yet; free-tier model latency varies; the finale's hidden questions will differ.", options: {} },
+    { text: "Limits: ", options: { bold: true } }, { text: "small set written by one person; page-level not passage-level gold; no human rating of answer quality yet; holdout v1 is no longer unseen after fixes; free-tier quotas cause some search-only fallbacks; the finale's hidden questions will differ.", options: {} },
   ], { x: 0.6, y: 1.5, w: 12.1, h: 4.8, fontSize: 17, color: C.text2, paraSpaceAfter: 14, isTextBox: true, objectName: "method", valign: "top" });
 
   // 11. Innovations + roadmap
@@ -216,6 +238,7 @@ const HEX = THEME.colors;
     "Number-level grounding check on every answer",
     "Two-stage refusal: retrieval gate + model \"not_found\"",
     "Hinglish glossary + typo correction feeding keyword search, fused with multilingual vectors",
+    "Hedged model calls + search-only mode: fast, and never a guessed answer when the model fails",
     "Works with no LLM key (extractive mode); provider is config",
     "Credential redaction before anything is logged or sent to a model",
   ].map((t, k, a) => ({ text: t, options: { bullet: true, breakLine: k < a.length - 1 } })),
@@ -225,7 +248,7 @@ const HEX = THEME.colors;
   s.addText([
     "Admin approval queue for changed rates/fees; page-vs-PDF conflict alerts",
     "Scheduled 24 h refresh with change diff",
-    "Cross-encoder reranker A/B; human evaluation with two raters",
+    "Passage-level gold labels; human evaluation with two raters",
     "AWS Mumbai: containers + OpenSearch + Bedrock India, WAF, autoscaling, CloudWatch",
     "Voice output, comparison tables, npm package",
   ].map((t, k, a) => ({ text: t, options: { bullet: true, breakLine: k < a.length - 1 } })),

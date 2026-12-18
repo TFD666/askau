@@ -45,7 +45,9 @@ UA = "AskAU-SnapshotBot/0.1 (hackathon prototype; polite 1 req/s; contact via AU
 MAX_BYTES = 25 * 1024 * 1024
 # Never fetch auth / transactional surfaces or obvious non-content.
 EXCLUDE_PATTERNS = [
-    r"/sample-homepage", r"login", r"netbanking", r"/apply-now", r"/otp",
+    r"/sample-homepage", r"^https://www\.au\.bank\.in/content/", r"/campaigns?/",
+    # regional-language copies other than Hindi are out of scope for this prototype (EN/HI/Hinglish)
+    r"^https://www\.au\.bank\.in/(te|gu|mr|ta|kn|ml|bn|pa|as|or)(/|$)", r"login", r"netbanking", r"/apply-now", r"/otp",
     r"\.(jpg|jpeg|png|gif|svg|webp|ico|mp4|mp3|zip|css|js|woff2?|ttf|xlsx?|docx?)$",
 ]
 EXCLUDE_RE = re.compile("|".join(EXCLUDE_PATTERNS), re.I)
@@ -66,6 +68,9 @@ def norm_url(u: str) -> str | None:
     path = re.sub(r"/{2,}", "/", p.path or "/")
     if len(path) > 1 and path.endswith("/"):
         path = path[:-1]
+    # AEM serves the same page at /x and /x.html (the .html form redirect-loops); keep one form
+    if path.lower().endswith(".html"):
+        path = path[:-5] or "/"
     # drop fragments and tracking queries; keep no query at all (content pages do not need it)
     return urllib.parse.urlunsplit(("https", "www.au.bank.in", path, "", ""))
 

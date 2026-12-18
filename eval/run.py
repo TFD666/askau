@@ -64,7 +64,7 @@ def main():
         else:
             behaviour_ok = st == "routed"
         r = {"id": q["id"], "group": q["group"], "lang": q["lang"], "category": q["category"], "expect": exp,
-             "status": st, "behaviour_ok": behaviour_ok, "latency_ms": res.get("latency_ms"), "mode": res.get("mode"),
+             "status": st, "behaviour_ok": behaviour_ok, "latency_ms": res.get("latency_ms"), "mode": res.get("mode"), "guard": res.get("guard"), "llm_error": (res.get("llm_error") or "")[:120],
              "confidence": res.get("confidence"), "answer": res["answer"], "cited": [s["url"] for s in res["sources"]],
              "retrieved": res.get("retrieved", []), "queries": res.get("queries")}
         if exp == "answer":
@@ -81,7 +81,7 @@ def main():
                     r["must_ok"] = int(any(m in res["answer"].lower() for m in q["must_any"]))
                 # independent hallucinated-number check against the cited source texts
                 cited_ids = {s.get("chunk_id") for s in res["sources"]}
-                pool = " ".join(c["title"] + " " + c["text"] for c in eng.index.chunks if c["id"] in cited_ids)
+                pool = " ".join(c["title"] + " " + c.get("section", "") + " " + c["text"] for c in eng.index.chunks if c["id"] in cited_ids)
                 bad = [n for n in numbers_in(res["answer"]) if n not in numbers_in(pool) | numbers_in(" ".join(q["turns"])) | ALLOWED_NUMBERS]
                 r["unsupported_numbers"] = bad
                 r["has_unsupported_number"] = int(bool(bad))
@@ -110,7 +110,8 @@ def main():
                "by_lang_core": {l: agg([r for r in rows if r["group"] == "core" and r["lang"] == l and r["id"][:3] <= "q20"])
                                 for l in ("en", "hi", "hinglish")},
                "false_refusals": [r["id"] for r in rows if r["expect"] == "answer" and r["status"] in ("not_found", "refused", "routed")],
-               "missed_refusals": [r["id"] for r in rows if r["expect"] != "answer" and not r["behaviour_ok"]]}
+               "missed_refusals": [r["id"] for r in rows if r["expect"] != "answer" and not r["behaviour_ok"]],
+               "search_only": [r["id"] for r in rows if r["status"] == "search_only"]}
     os.makedirs("eval/results", exist_ok=True)
     json.dump({"summary": summary, "rows": rows}, open(f"eval/results/{a.name}.json", "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)

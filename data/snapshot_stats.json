@@ -1,0 +1,17 @@
+{
+ "urls_requested": 3770,
+ "html_saved": 3371,
+ "with_redirects": 241,
+ "exact_duplicates": 9,
+ "status_200": 3671,
+ "not_saved": 120,
+ "status_301": 3,
+ "status_404": 22,
+ "status_310": 51,
+ "status_302": 20,
+ "discovered_via_links": 120,
+ "status_0": 3,
+ "pdf_saved": 279,
+ "first_fetch": "2026-12-18T12:13:35+00:00",
+ "last_fetch": "2026-12-18T14:27:38+00:00"
+}

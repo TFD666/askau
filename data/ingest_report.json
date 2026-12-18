@@ -1,0 +1,33 @@
+{
+  "manifest_urls": 3770,
+  "html_docs": 3304,
+  "chunks": 19108,
+  "docs_without_text": 413,
+  "dup_chunks_dropped": 4366,
+  "dup_canonical": 38,
+  "skip_status_301": 3,
+  "skip_status_404": 22,
+  "skip_status_310": 51,
+  "skip_status_302": 20,
+  "skip_out_of_scope_language": 29,
+  "skip_status_0": 3,
+  "pdf_docs": 279,
+  "skip_status_200": 12,
+  "dup_exact_bytes": 9,
+  "boilerplate_chunks_dropped": 184,
+  "facts": 2747,
+  "chunks_by_category": {
+    "blog": 13655,
+    "product": 3703,
+    "policy": 339,
+    "faq": 271,
+    "charges": 448,
+    "archive": 79,
+    "rates": 82,
+    "pdf": 531
+  },
+  "chunks_by_lang": {
+    "en": 19105,
+    "hi": 3
+  }
+}

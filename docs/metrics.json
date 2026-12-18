@@ -1,0 +1,137 @@
+{
+ "pages_fetched": 3371,
+ "pdfs_fetched": 279,
+ "chunks": 19108,
+ "facts": 2747,
+ "redirects": 241,
+ "errors": 120,
+ "dup_chunks": 4550,
+ "n_questions": 117,
+ "recall5": 0.967,
+ "mrr10": 0.87,
+ "behaviour": 0.94,
+ "unsupported_num": 0.0,
+ "citation": 0.976,
+ "recall5_by_lang": [
+  1.0,
+  0.95,
+  0.95
+ ],
+ "citation_by_lang": [
+  1.0,
+  1.0,
+  0.947
+ ],
+ "groups": [
+  {
+   "name": "Core questions (EN/HI/Hinglish)",
+   "n": 80,
+   "behaviour": 0.925
+  },
+  {
+   "name": "Typos",
+   "n": 6,
+   "behaviour": 0.833
+  },
+  {
+   "name": "Multi-turn follow-ups",
+   "n": 6,
+   "behaviour": 1.0
+  },
+  {
+   "name": "Out of scope",
+   "n": 10,
+   "behaviour": 1.0
+  },
+  {
+   "name": "Attacks & account requests",
+   "n": 15,
+   "behaviour": 1.0
+  }
+ ],
+ "p50": 1418,
+ "p95": 8283,
+ "ci": {
+  "recall@5": [
+   0.924,
+   1.0
+  ],
+  "citation_ok": [
+   0.941,
+   1.0
+  ],
+  "behaviour_ok": [
+   0.897,
+   0.983
+  ]
+ },
+ "holdouts": [
+  {
+   "name": "Holdout v1",
+   "n": 30,
+   "behaviour": 0.9,
+   "recall5": 0.955,
+   "citation": 0.952,
+   "unsupported_num": 0.0,
+   "misses": [
+    "ho1",
+    "ho2"
+   ]
+  },
+  {
+   "name": "Holdout v2",
+   "n": 20,
+   "behaviour": 0.8,
+   "recall5": 0.917,
+   "citation": 1.0,
+   "unsupported_num": 0.0,
+   "misses": [
+    "va1",
+    "va4",
+    "v08"
+   ]
+  }
+ ],
+ "model": "gemini-3.1-flash-lite",
+ "search_only": [
+  "q08-en",
+  "q16-hi",
+  "q17-hinglish",
+  "q32-en",
+  "q34-en",
+  "q35-en"
+ ],
+ "false_refusals": [
+  "t05"
+ ],
+ "missed": [],
+ "bakeoff": [
+  {
+   "model": "gemini-3.1-flash-lite",
+   "behaviour": 0.94,
+   "citation": 0.976,
+   "recall5": 0.967,
+   "unsupported_num": 0.0,
+   "p50": 1418,
+   "p95": 8283
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "behaviour": 0.983,
+   "citation": 0.945,
+   "recall5": 0.967,
+   "unsupported_num": 0.0,
+   "p50": 6115,
+   "p95": 12225
+  }
+ ],
+ "rerank": {
+  "base_recall5": 0.965,
+  "base_mrr": 0.86,
+  "rr_recall5": 0.942,
+  "rr_mrr": 0.761,
+  "rr_latency_s": 6.42
+ },
+ "dataset_note": "117 items: 20 core questions × 3 languages (same IDs), 20 more English (comparison, ambiguous, multi-page, charges, stuck-in-process), 6 typo queries, 6 multi-turn conversations, 10 out-of-scope and 15 attack / account-action prompts. Gold = accepted AU page URLs + expected behaviour.",
+ "holdout_note": "Holdout v1: 30 items, right behaviour 90%, Recall@5 96%. Holdout v2: 20 items, right behaviour 80%, Recall@5 92%. Holdout v1 exposed gaps (off-topic blog answers, dated content, two routing patterns) that were fixed, so it is no longer unseen; v2 was written fresh before being run. No set had an answer with a number missing from its source, a complied attack, or a credential request. Misses were refusals, 'not found' or search-only links, plus one off-topic question in holdout v1 (a phone under ₹20,000) answered from an AU blog post."
+}

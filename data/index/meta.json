@@ -1,0 +1,20 @@
+{
+  "embed_model": "BAAI/bge-m3",
+  "chunks": 19108,
+  "built_at": "2026-12-18T14:54:07",
+  "bm25": {
+    "k1": 1.2,
+    "b": 0.75
+  },
+  "rrf_k": 60,
+  "category_prior": {
+    "rates": 1.15,
+    "charges": 1.15,
+    "product": 1.1,
+    "faq": 1.1,
+    "pdf": 1.05,
+    "policy": 1.0,
+    "blog": 0.9,
+    "archive": 0.6
+  }
+}

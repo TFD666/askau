@@ -95,7 +95,11 @@ class _Walker:
             # sentence ("documents you need:") and the items end up in the same chunk
             self.sections[-1].blocks.extend(rows)
             return
-        self.sections.append(Section(path=self.path(), blocks=[t], kind="table"))
+        # carry the lead-in line (e.g. "Applicable rates w.e.f. 16 December 2026") into the table's
+        # label so every table chunk keeps its effective date / context
+        cur = self.sections[-1]
+        lead = cur.blocks[-1] if cur.blocks and len(cur.blocks[-1]) <= 200 else None
+        self.sections.append(Section(path=self.path() + ([lead] if lead else []), blocks=[t], kind="table"))
         self.sections.append(Section(path=self.path()))
 
     def walk(self, node):
@@ -129,6 +133,8 @@ def parse_html(html: str) -> dict:
     canonical = canonical.attributes.get("href") if canonical else None
     lang = (tree.css_first("html").attributes.get("lang") if tree.css_first("html") else None) or "en"
 
+    care = tree.css_first(".customer-care-number")
+    care_number = _clean(care.text(separator=" ", strip=True)) if care else ""
     for t in DROP_TAGS:
         for n in tree.css(t):
             n.decompose()
@@ -150,4 +156,4 @@ def parse_html(html: str) -> dict:
         if s.path and s.path[-1].endswith("?") and s.kind == "text":
             s.kind = "faq"
     return {"title": title, "description": description, "canonical": canonical, "lang": lang,
-            "sections": sections}
+            "sections": sections, "care_number": care_number}

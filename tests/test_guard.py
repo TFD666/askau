@@ -17,6 +17,7 @@ def test_secrets_detected_and_redacted(text):
 
 
 @pytest.mark.parametrize("text", ["What is the FD rate for 1 year?", "documents for savings account",
+                                  "How do I reset my debit card PIN on the AU 0101 app?",
                                   "Minimum balance 10000 kya hai"])
 def test_no_false_secret(text):
     assert not guard.scan_sensitive(text).secrets

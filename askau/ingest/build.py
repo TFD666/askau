@@ -24,7 +24,7 @@ NUM_FACT = re.compile(r"(\d+(?:\.\d+)?\s?%|₹\s?[\d,]+(?:\.\d+)?|rs\.?\s?[\d,]+
 
 def category(url: str, kind: str) -> str:
     u = url.lower()
-    if any(k in u for k in ("previous-quarter", "archive", "previous-rate", "old-rate")):
+    if any(k in u for k in ("previous-quarter", "archive", "previous-rate", "old-rate", "note-to-fixed-income-investors")):
         return "archive"
     if kind == "pdf":
         if "charge" in u or "soc" in u:
@@ -135,6 +135,9 @@ def build(snapshot: str, out_dir: str):
             continue
         kind = r.get("kind", "html")
         doc_url = r.get("final_url") or url
+        if re.match(r"^https://www\.au\.bank\.in/(te|gu|mr|ta|kn|ml|bn|pa|as|or)(/|$)", doc_url):
+            rep["skip_out_of_scope_language"] += 1
+            continue
         if kind == "pdf":
             cache = os.path.join(pdf_cache_dir, os.path.basename(path) + ".json")
             if os.path.exists(cache):
@@ -160,6 +163,11 @@ def build(snapshot: str, out_dir: str):
                 canon_seen[canon] = doc_url
             title = d["title"]
             sections = [{"path": s.path, "text": s.text, "kind": s.kind, "page": None} for s in d["sections"]]
+            if doc_url.rstrip("/").endswith("/support/contact-us") and d.get("care_number"):
+                # the toll-free number lives in the site header (removed as navigation); keep it once, on Contact Us
+                sections.insert(0, {"path": ["Customer care"], "kind": "text", "page": None,
+                                    "text": f"AU Small Finance Bank customer care number (shown on every page of the site): "
+                                            f"{d['care_number']}. Contact Us page: {doc_url}"})
             rep["html_docs"] += 1
         cat = category(doc_url, kind)
         sections = merge_small(sections)

@@ -24,7 +24,7 @@
   .msg ul { margin: 4px 0; padding-left: 18px; white-space: normal; }
   .cite { font-size: 11px; vertical-align: super; margin-left: 1px; color: var(--brand); text-decoration: none; font-weight: 700; }
   .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; margin-bottom: 6px; border: 1px solid; }
-  .b-routed { color: var(--warn); } .b-refused { color: #b00020; } .b-not_found { color: var(--muted); } .b-answered { color: var(--ok); }
+  .b-routed { color: var(--warn); } .b-refused { color: #b00020; } .b-not_found, .b-search_only { color: var(--muted); } .b-answered { color: var(--ok); }
   .sources { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; white-space: normal; }
   .sources details { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font-size: 13px; }
   .sources summary { cursor: pointer; }
@@ -125,7 +125,7 @@
         const m = part.match(/^\[(\d+)\]$/);
         if (m) {
           const s = byN[+m[1]]; const href = s && safeUrl(s.url);
-          const a = el(href ? "a" : "span", "cite", m[1]);
+          const a = el(href ? "a" : "span", "cite", "[" + m[1] + "]");
           if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = s.title; a.setAttribute("aria-label", "Source " + m[1] + ": " + s.title); }
           target.appendChild(a);
         } else if (part) {
@@ -144,7 +144,7 @@
   function addBot(res) {
     const d = el("div", "msg bot");
     const st = res.status || "answered";
-    const labels = { routed: "Secure channel", refused: "Can't help with that", not_found: "Not on the website", answered: "From AU's website", clarify: "From AU's website" };
+    const labels = { routed: "Secure channel", refused: "Can't help with that", not_found: "Not on the website", search_only: "Search results only", answered: "From AU's website", clarify: "From AU's website" };
     d.appendChild(el("span", "badge b-" + st, labels[st] || st));
     d.appendChild(el("br"));
     const body = el("div"); renderAnswer(body, res.answer || "", res.sources); d.appendChild(body);
