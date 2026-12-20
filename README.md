@@ -147,6 +147,24 @@ python -m askau.ingest.build --snapshot snapshot --out data
 python -m askau.retrieval.index build --data data # embeddings are cached; only new/changed chunks are embedded
 ```
 
+## Embedding on a website (Point 6)
+
+Three delivery paths share one widget implementation (`packages/askau-widget/src/launcher.js`):
+
+* **One line on any website:** `<script src="https://YOUR-ASKAU-HOST/widget.js" data-site-id="your-site" data-color="#6d2077" data-position="right" defer></script>`
+* **npm / web component:** `packages/askau-widget` (`@askau/widget`, ESM + TypeScript declarations, no dependencies):
+  `import "@askau/widget"` then `<askau-widget api-base-url="https://YOUR-ASKAU-HOST" site-id="your-site">`, or `mountAskAU({...})`.
+  Not published to npm yet (`private: true`, licence not chosen); install locally with `npm install ./packages/askau-widget`.
+* **Complete system:** `docker compose up --build` (API, chat, admin, portal, mock content API and sync in one
+  container, state on a volume; optional Postgres via `--profile postgres`).
+
+The chat itself always runs in a sandboxed iframe served by AskAU, isolated from the host page. Measured launcher
+size: 4.9 KB raw / 2.0 KB gzip (npm ESM), 5.8 KB raw / 2.3 KB gzip (hosted loader), unminified. The UC1 brief asks
+for "an embeddable widget or web component installable through a small script snippet or npm package, with
+configurable branding, placement and behaviour and minimal impact"; it does not prescribe TypeScript, Preact or a
+size limit, so the existing vanilla widget was kept and packaged rather than rewritten.
+`npm run build` in the package folder regenerates both `dist/` and `web/widget.js`.
+
 ## Simulated bank portal and content sync (Point 1)
 
 The bank owns its content; AskAU only consumes published content. For the demo, a **simulated bank content

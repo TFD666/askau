@@ -1,0 +1,16 @@
+{
+  "name": "@askau/widget",
+  "version": "0.1.0",
+  "description": "AskAU website widget: a launcher and an isolated chat iframe for a self-hosted AskAU server. Web component <askau-widget> or mountAskAU().",
+  "type": "module",
+  "main": "./dist/askau-widget.esm.js",
+  "module": "./dist/askau-widget.esm.js",
+  "types": "./dist/askau-widget.d.ts",
+  "exports": { ".": { "types": "./dist/askau-widget.d.ts", "import": "./dist/askau-widget.esm.js" } },
+  "files": ["dist", "README.md"],
+  "sideEffects": true,
+  "scripts": { "build": "node build.mjs" },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {}
+}
