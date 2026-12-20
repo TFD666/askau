@@ -38,8 +38,8 @@ repo copy and the project copy), so a rebuild reproduces the same values.
 
 | Where | Claim | Issue |
 |---|---|---|
-| Deck slide 2 | "3,400+ public pages" | The crawl saved 3,371 HTML pages (`snapshot_stats.json`), which is below 3,400. 3,770 URLs were requested. Suggest "3,300+ pages" or "3,371 pages", or state what the 3,400 counts. |
-| Deck slide 2 | "4,000+ linked PDFs" | No count in the repository supports this; 279 PDFs were saved (rate/charges PDFs only). Needs a source or removal. |
+| Deck slide 2 | "3,400+ public pages" | The crawl saved 3,371 HTML pages (`snapshot_stats.json`), which is below 3,400. 3,770 URLs were requested. **Fixed Dec 20: slide now says "3,371".** |
+| Deck slide 2 | "4,000+ linked PDFs" | No count in the repository supports this; 279 PDFs were saved (rate/charges PDFs only). **Fixed Dec 20: slide now says "279 PDFs".** |
 | Submission form text | "24-hour refresh … risk-based approval … conflicting facts suppressed" | Describes the designed system. Daily sync and maker-checker approval now exist (Point 1); conflict suppression (Point 2) is not built yet. |
 | README "Results" table | all figures | Pre-repair (Dec 18). Keep until the final post-repair run, then replace. |
 

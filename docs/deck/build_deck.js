@@ -64,7 +64,7 @@ const HEX = THEME.colors;
   s = add("CONTENT", "Problem and solution");
   s.addText("3,000+ pages, three languages, zero room for a wrong rate", { placeholder: "title" });
   const probs = [
-    ["3,400+", "public pages and 4,000+ linked PDFs on au.bank.in (sitemaps + links, Dec 2026)"],
+    ["3,371", "public pages and 279 PDFs saved from au.bank.in (sitemaps + links, Dec 2026)"],
     ["3", "languages customers actually use: English, Hindi and Hinglish, typed or spoken"],
     ["0", "tolerance for a wrong rate, fee or eligibility rule in banking: it is mis-selling risk"],
   ];
