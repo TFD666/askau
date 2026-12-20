@@ -80,10 +80,10 @@ const HEX = THEME.colors;
   s = add("CONTENT", "Problem and solution");
   s.addText("AskAU only says what AU's own website says", { placeholder: "title" });
   const pillars = [
-    ["Grounded", "Hybrid search over a frozen snapshot of the site. Answers cite the exact page. Every number must appear verbatim in the cited source.", HEX.accent2],
+    ["Grounded", "Hybrid search over AU website content, kept current through a simulated bank portal (maker-checker) and a daily sync with rollback. Answers cite the exact page; each number must be in the source its sentence cites.", HEX.accent2],
     ["Multilingual", "English, Hindi (Devanagari) and Hinglish, with typos. Voice input in the browser. Replies in the user's language and script.", HEX.accent1],
     ["Safe", "Blocks prompt injection, never collects OTP/PIN/CVV, routes transactions, account questions and fraud to official channels.", HEX.accent3],
-    ["Embeddable", "One script tag adds the widget to any page. Versioned API, rate limits, admin status page, Docker image.", HEX.accent5],
+    ["Embeddable", "Script tag or web component package. Versioned API, secure sessions, admin sync and status page, Docker image, light mode for small machines.", HEX.accent5],
   ];
   pillars.forEach(([h, b, col], i) => {
     const x = 0.6 + (i % 2) * 6.15, y = 1.55 + Math.floor(i / 2) * 2.65;
@@ -125,18 +125,18 @@ const HEX = THEME.colors;
         x + 0.12, y + 0.1, w - 0.24, 0.85, { fontSize: 14, color: ink, valign: "middle", align: "center" });
   };
   const arrow = (name, x1, y1, x2, y2) => s.addShape(pres.shapes.LINE, { x: x1, y: y1, w: x2 - x1, h: y2 - y1, line: { color: HEX.accent4, width: 1.5, endArrowType: "triangle" }, objectName: name });
-  txt(s, "ingLbl", "OFFLINE INGEST (one polite crawl, then daily conditional refresh)", 0.6, 1.35, 12, 0.3, { fontSize: 12, bold: true, color: C.accent4 });
-  const ing = [["Sitemaps + robots.txt", "allowlist, 1 req/s"], ["Snapshot", "HTML, PDFs, manifest"], ["Parser", "sections, tables, FAQs"], ["Dedup + chunks", "hash, canonical, boilerplate"], ["Hybrid index", "BM25 + bge-m3 · facts"]];
+  txt(s, "ingLbl", "CONTENT PIPELINE (Dec 18 crawl imported as the first snapshot; updates go through the portal and sync)", 0.6, 1.35, 12, 0.3, { fontSize: 12, bold: true, color: C.accent4 });
+  const ing = [["Bank portal (simulated)", "maker-checker, dated content"], ["Mock content API", "manifest + paged content"], ["Sync job", "daily · admin · restore"], ["Chunk + embed + verify", "embedding cache, integrity check"], ["Hybrid index", "BM25 + bge-m3 · last-known-good"]];
   ing.forEach(([a, b], i) => { stage(`ing${i}`, a, b, 0.6 + i * 2.5, 1.75, 2.15, HEX.lt2, HEX.dk1); if (i) arrow(`ingA${i}`, 0.6 + i * 2.5 - 0.33, 2.25, 0.6 + i * 2.5 - 0.02, 2.25); });
   txt(s, "onLbl", "ONLINE ANSWER PATH (per question)", 0.6, 3.15, 12, 0.3, { fontSize: 12, bold: true, color: C.accent4 });
-  const on = [["Input guards", "PII redaction, injection, routing", HEX.accent3, HEX.lt1], ["Query prep", "context, glossary, typo fix, rewrite", HEX.lt2, HEX.dk1],
-              ["Hybrid retrieval", "RRF fusion, category priors", HEX.lt2, HEX.dk1], ["Confidence gate", "not found → official link", HEX.accent1, HEX.dk1],
+  const on = [["Input guards", "PII, injection, transactions, scope", HEX.accent3, HEX.lt1], ["Query prep", "session context, tenure, typo fix", HEX.lt2, HEX.dk1],
+              ["Hybrid retrieval", "RRF; one search per product in comparisons", HEX.lt2, HEX.dk1], ["Applicability + gate", "product, customer type, dates; else official link", HEX.accent1, HEX.dk1],
               ["LLM via gateway", "Gemini / ChatGPT / Bedrock", HEX.lt2, HEX.dk1]];
   on.forEach(([a, b, f, ink], i) => { stage(`on${i}`, a, b, 0.6 + i * 2.5, 3.55, 2.15, f, ink); if (i) arrow(`onA${i}`, 0.6 + i * 2.5 - 0.33, 4.05, 0.6 + i * 2.5 - 0.02, 4.05); });
-  stage("ver", "Verifier", "citations valid · every number in source · output guard", 6.6, 5.1, 3.4, HEX.accent2, HEX.lt1);
+  stage("ver", "Claim-level verifier", "each number in the source its sentence cites · output guard", 6.6, 5.1, 3.4, HEX.accent2, HEX.lt1);
   stage("ans", "Answer + sources", "or search-only links if checks fail", 10.4, 5.1, 2.35, HEX.dk1, HEX.lt1);
   arrow("vA1", 11.6, 4.55, 8.6, 5.1); arrow("vA2", 10.0, 5.6, 10.4, 5.6);
-  txt(s, "archNote", "Model-agnostic: provider is configuration. If the model is down, AskAU shows the right AU pages instead of guessing.", 0.6, 6.35, 6.0, 0.6, { fontSize: 13, color: C.accent4, italic: true });
+  txt(s, "archNote", "Sessions: separate credential, bound to the site, ordered and idempotent turns (SQLite or Postgres). If the model is down, AskAU shows the right AU pages instead of guessing.", 0.6, 6.35, 6.0, 0.6, { fontSize: 13, color: C.accent4, italic: true });
 
   // 7. Data
   s = add("CONTENT", "How it works");
@@ -161,7 +161,7 @@ const HEX = THEME.colors;
   const cols = [
     ["Find the right page", ["BM25 keyword search with a Hindi/Hinglish banking glossary and fuzzy typo correction", "bge-m3 multilingual vectors (one space for English, Hindi, Hinglish)", "Reciprocal Rank Fusion; product, rate and FAQ pages weighted above blogs; at most 3 chunks per page"]],
     ["Know when not to answer", ["Retrieval confidence gate drops unrelated questions", "The model must return \"not_found\" when sources don't cover it", "Other banks, predictions and personal advice are declined with a pointer"]],
-    ["Never invent a number", ["Every number in the answer must appear verbatim in a cited source", "Citations must point to real sources; output guard blocks credential requests and transaction claims", "If a check fails: one regeneration, then a direct quote"]],
+    ["Check every claim", ["Each sentence is checked on its own: every number must appear in the source that sentence cites", "Sources must match the product, customer type (e.g. NRI, senior citizen) and dates asked about; expired content is never used", "Future rates, personal advice and transaction claims get fixed safe replies; if a check fails, one retry, then search-only links"]],
   ];
   cols.forEach(([h, items], i) => {
     const x = 0.6 + i * 4.1;
@@ -236,22 +236,22 @@ const HEX = THEME.colors;
   box(s, "innBox", 0.6, 1.5, 5.9, 5.1, HEX.lt2);
   txt(s, "innH", "Innovations in this prototype", 0.9, 1.7, 5.3, 0.5, { fontSize: 20, bold: true, fontFace: "Cambria" });
   s.addText([
-    "Number-level grounding check on every answer",
-    "Two-stage refusal: retrieval gate + model \"not_found\"",
+    "Claim-level grounding: each number checked against the source its sentence cites",
+    "Two-stage refusal: retrieval gate + model \"not_found\"; product, customer and date applicability filter",
     "Hinglish glossary + typo correction feeding keyword search, fused with multilingual vectors",
-    "Hedged model calls + search-only mode: fast, and never a guessed answer when the model fails",
-    "Works with no LLM key (extractive mode); provider is config",
-    "Credential redaction before anything is logged or sent to a model",
+    "Governed content: maker-checker portal, daily sync, last-known-good rollback, conflict and expiry checks",
+    "Hedged model calls + search-only mode: never a guessed answer when the model fails",
+    "Guided journeys in English, Hindi and Hinglish; works with no LLM key (extractive mode)",
   ].map((t, k, a) => ({ text: t, options: { bullet: true, breakLine: k < a.length - 1 } })),
     { x: 0.9, y: 2.3, w: 5.4, h: 4.1, fontSize: 15, color: C.text2, paraSpaceAfter: 9, isTextBox: true, objectName: "innList", valign: "top" });
   box(s, "rmBox", 6.8, 1.5, 5.9, 5.1, HEX.dk1);
-  txt(s, "rmH", "Roadmap to production", 7.1, 1.7, 5.3, 0.5, { fontSize: 20, bold: true, fontFace: "Cambria", color: C.background1 });
+  txt(s, "rmH", "Built Dec 20, and what comes next", 7.1, 1.7, 5.3, 0.5, { fontSize: 20, bold: true, fontFace: "Cambria", color: C.background1 });
   s.addText([
-    "Admin approval queue for changed rates/fees; page-vs-PDF conflict alerts",
-    "Scheduled 24 h refresh with change diff",
-    "Passage-level gold labels; human evaluation with two raters",
-    "AWS Mumbai: containers + OpenSearch + Bedrock India, WAF, autoscaling, CloudWatch",
-    "Voice output, comparison tables, npm package",
+    "Built: approval queue, conflict and expiry checks, daily sync with rollback, guided journeys, web component package",
+    "Next: final LLM-mode benchmark and human evaluation with two raters",
+    "Number-level conflict checks across different pages",
+    "AWS Mumbai: containers + OpenSearch + Bedrock India, WAF, autoscaling, CloudWatch dashboards and alerts",
+    "Publish the npm package; voice output, comparison tables",
   ].map((t, k, a) => ({ text: t, options: { bullet: true, breakLine: k < a.length - 1 } })),
     { x: 7.1, y: 2.3, w: 5.4, h: 4.1, fontSize: 15, color: C.accent6, paraSpaceAfter: 9, isTextBox: true, objectName: "rmList", valign: "top" });
 
