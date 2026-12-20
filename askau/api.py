@@ -30,7 +30,9 @@ from .sync import DailyScheduler, KnowledgeStore, MockBankAPISource, SyncJobs, S
 DATA = os.environ.get("ASKAU_DATA", "data")          # bundled index (used until the first verified sync)
 STATE = os.environ.get("ASKAU_STATE_DIR", "state")
 PORTAL_ENABLED = os.environ.get("ASKAU_PORTAL", "1").lower() not in ("0", "false", "no")
-CONTENT_API_URL = os.environ.get("ASKAU_CONTENT_API_URL", "http://127.0.0.1:8000/mock-bank-api/v1")
+# Where the sync reads published content. Unset: this server's own mock content API, called in-process through
+# the same HTTP routes (no port assumptions). Set it to point at a separately hosted content API.
+CONTENT_API_URL = os.environ.get("ASKAU_CONTENT_API_URL", "")
 SNAPSHOT = os.environ.get("ASKAU_SNAPSHOT", "snapshot")
 WEB = os.path.join(os.path.dirname(__file__), "..", "web")
 RATE_PER_MIN = int(os.environ.get("ASKAU_RATE_PER_MIN", "20"))
@@ -63,7 +65,13 @@ def get_engine() -> Engine:
     global engine
     with _lock:
         if engine is None:
-            engine = Engine(get_kb().active_dir())
+            try:
+                engine = Engine(get_kb().active_dir())
+            except RuntimeError as e:
+                # e.g. the active version was synced in light mode (no vectors) and we now run in full mode
+                log.warning("active knowledge version unusable in this mode (%s); serving the bundled index",
+                            str(e)[:120])
+                engine = Engine(DATA)
             if not engine.index.light:
                 engine.index.embedder.model()  # warm up
     return engine
@@ -96,14 +104,26 @@ def _swap_engine(version_id: str):
         raise
     with _lock:
         engine = new
+    import gc
+    gc.collect()
+    try:  # hand freed memory of the old index back to the OS (glibc); harmless elsewhere
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
 
 def _make_pipeline() -> SyncPipeline:
     import httpx
     tok = os.environ.get("ASKAU_CONTENT_API_TOKEN", "")
-    client = httpx.Client(timeout=60, headers={"Authorization": f"Bearer {tok}"} if tok else {})
+    headers = {"Authorization": f"Bearer {tok}"} if tok else {}
+    if CONTENT_API_URL:
+        client, base = httpx.Client(timeout=60, headers=headers), CONTENT_API_URL
+    else:
+        from fastapi.testclient import TestClient  # in-process HTTP client over the ASGI app
+        client, base = TestClient(app, headers=headers), "http://askau.internal/mock-bank-api/v1"
     light = config.LIGHT
-    return SyncPipeline(MockBankAPISource(CONTENT_API_URL, client), get_kb(),
+    return SyncPipeline(MockBankAPISource(base, client), get_kb(),
                         embedder=None if light else get_engine().index.embedder, lexical_only=light)
 
 

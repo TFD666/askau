@@ -15,17 +15,35 @@
 </style>
 </head>
 <body><div class="wrap">
-<h1>AskAU admin (read-only)</h1>
-<p>Crawl status, ingest quality and live traffic. The token is printed in the server log at start-up.</p>
+<h1>AskAU admin</h1>
+<p>Content sync, index versions, ingest quality and live traffic. Use the admin token from your <code>.env</code> (ASKAU_ADMIN_TOKEN); it is never printed in logs.</p>
 <form id="f"><label>Admin token <input id="tok" type="password" autocomplete="off"></label> <button>Load</button></form>
 <div class="grid" id="cards"></div>
+<h3>Content sync</h3>
+<p><button id="sync" type="button">Sync now</button> <span id="syncmsg"></span></p>
+<div class="grid" id="synccards"></div>
 <h3>Raw status</h3><pre id="raw">Not loaded.</pre>
 <script>
 "use strict";
 const f=document.getElementById("f"),cards=document.getElementById("cards"),raw=document.getElementById("raw");
 function card(k,v){const d=document.createElement("div");d.className="card";const a=document.createElement("div");a.className="k";a.textContent=k;
  const b=document.createElement("div");b.className="v";b.textContent=v==null?"–":String(v);d.append(a,b);cards.append(d);}
-f.addEventListener("submit",async e=>{e.preventDefault();cards.textContent="";
+const sc=document.getElementById("synccards"),sm=document.getElementById("syncmsg");
+function scard(k,v){const d=document.createElement("div");d.className="card";const a=document.createElement("div");a.className="k";a.textContent=k;
+ const b=document.createElement("div");b.className="v";b.style.fontSize="15px";b.textContent=v==null?"–":String(v);d.append(a,b);sc.append(d);}
+async function loadSync(){const r=await fetch("/v1/admin/sync",{headers:{Authorization:"Bearer "+document.getElementById("tok").value}});
+ if(!r.ok){sm.textContent="Sync status unavailable ("+r.status+")";return null;} const s=await r.json(); sc.textContent="";
+ const j=(s.jobs.jobs||[])[0]||{}; scard("Active index version",s.active_version); scard("Last sync attempt",s.jobs.last_attempt);
+ scard("Last successful sync",s.jobs.last_success); scard("Latest job",(j.trigger||"–")+": "+(j.status||"–")+(j.failed_stage?" at "+j.failed_stage:""));
+ scard("Changes in latest job",j.diff_counts?Object.entries(j.diff_counts).map(([k,v])=>k+" "+v).join(", "):null);
+ scard("Embeddings reused / computed",j.embeddings?j.embeddings.reused+" / "+j.embeddings.computed:null);
+ scard("Next scheduled sync",s.next_scheduled_run); scard("Versions kept",(s.versions||[]).length);
+ return s;}
+document.getElementById("sync").addEventListener("click",async()=>{const r=await fetch("/v1/admin/sync",{method:"POST",headers:{Authorization:"Bearer "+document.getElementById("tok").value}});
+ const j=await r.json().catch(()=>({})); sm.textContent=r.ok?(j.accepted?"Sync started…":"Not started: "+j.reason):"Error "+r.status;
+ for(let i=0;i<60;i++){await new Promise(x=>setTimeout(x,2000));const s=await loadSync();if(!s||!s.jobs.running)break;}
+ sm.textContent="Done. See the latest job below.";});
+f.addEventListener("submit",async e=>{loadSync();e.preventDefault();cards.textContent="";
  const r=await fetch("/v1/admin/status",{headers:{Authorization:"Bearer "+document.getElementById("tok").value}});
  if(!r.ok){raw.textContent="Error "+r.status;return;}
  const s=await r.json(); raw.textContent=JSON.stringify(s,null,2);

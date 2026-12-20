@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated bank content portal (demo)</title>
+<style>
+ body{font:14px/1.5 system-ui,sans-serif;margin:0;background:#f6f5f8;color:#222}
+ .wrap{max-width:1100px;margin:0 auto;padding:20px}
+ .banner{background:#fff4d6;border:1px solid #e8c766;border-radius:10px;padding:10px 14px;margin-bottom:14px}
+ .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+ .card{background:#fff;border:1px solid #e3e0ea;border-radius:12px;padding:14px;margin:12px 0}
+ input,select,textarea,button{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #bbb}
+ textarea{width:100%;min-height:110px;box-sizing:border-box} input.wide{width:100%;box-sizing:border-box}
+ button{background:#6d2077;color:#fff;border:none;cursor:pointer} button.alt{background:#555} button.warn{background:#a33}
+ table{width:100%;border-collapse:collapse;background:#fff} td,th{border-bottom:1px solid #eee;padding:6px;text-align:left;vertical-align:top}
+ .st{font-size:12px;padding:2px 8px;border-radius:10px;background:#eee}.st.published{background:#d7f5dd}.st.pending_approval{background:#fde9b5}
+ .st.rejected,.st.withdrawn{background:#f9d3d3}.st.draft{background:#dfe7fb}
+ .msg{min-height:20px;color:#333} .muted{color:#666;font-size:12px}
+</style>
+</head>
+<body><div class="wrap">
+<h1>Simulated bank content portal</h1>
+<div class="banner"><b>Demonstration only.</b> This portal stands in for the bank's own content governance system and a
+future authorised AU Bank content API. Items marked <i>bootstrap</i> come from the Dec 18 2026 crawl of AU's public website:
+they are a demonstration snapshot, not bank-approved content. AskAU reads only <b>published</b> items, through the mock content API.</div>
+
+<div class="card">
+ <div class="row"><label>Sign in with your demo token <input id="tok" type="password" autocomplete="off"></label>
+  <button id="login" type="button">Sign in</button><span id="who" class="muted">Not signed in (read-only).</span></div>
+</div>
+
+<div class="card" id="editorBox" hidden>
+ <h3>New content or new version (editor)</h3>
+ <div class="row"><input id="cid" placeholder="content_id (leave empty for new content)" size="30">
+  <select id="cat"><option>product</option><option>rates</option><option>charges</option><option>faq</option><option>policy</option></select>
+  <input id="eff" placeholder="effective from (YYYY-MM-DD, optional)" size="28"></div>
+ <input id="title" class="wide" placeholder="Title"><div style="height:6px"></div>
+ <input id="url" class="wide" placeholder="Page URL (https://...)"><div style="height:6px"></div>
+ <input id="sec" class="wide" placeholder="Section heading (optional)"><div style="height:6px"></div>
+ <textarea id="body" placeholder="Content text"></textarea>
+ <div class="row"><button id="save" type="button">Save draft</button></div>
+</div>
+
+<div class="card">
+ <div class="row"><b>Content</b>
+  <select id="filter"><option value="">all states</option><option>draft</option><option>pending_approval</option><option>approved</option>
+   <option>published</option><option>rejected</option><option>withdrawn</option><option>superseded</option></select>
+  <input id="q" placeholder="search title or URL"><button id="refresh" class="alt" type="button">Refresh</button>
+  <span id="counts" class="muted"></span></div>
+ <div id="msg" class="msg" role="status" aria-live="polite"></div>
+ <table><thead><tr><th>Title / URL</th><th>State</th><th>Version</th><th>Provenance</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let token = "", role = "", me = "";
+function el(t, c, x) { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
+function say(t) { $("msg").textContent = t; }
+async function call(method, path, body) {
+  const r = await fetch("/portal/api" + path, { method, headers: Object.assign({ "Content-Type": "application/json" },
+    token ? { Authorization: "Bearer " + token } : {}), body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j && j.detail) ? (typeof j.detail === "string" ? j.detail : "invalid input") : ("error " + r.status));
+  return j;
+}
+$("login").addEventListener("click", async () => {
+  token = $("tok").value.trim();
+  try { const w = await call("GET", "/whoami"); me = w.user; role = w.role; $("who").textContent = "Signed in as " + me + " (" + role + ")"; }
+  catch (e) { token = ""; role = ""; $("who").textContent = "Sign-in failed."; }
+  $("editorBox").hidden = role !== "editor"; load();
+});
+$("save").addEventListener("click", async () => {
+  try {
+    const d = await call("POST", "/drafts", { content_id: $("cid").value.trim() || null, title: $("title").value, url: $("url").value,
+      category: $("cat").value, effective_from: $("eff").value.trim() || null, sections: [{ section: $("sec").value, text: $("body").value }] });
+    say("Draft saved: " + d.content_id + " v" + d.version + ". Submit it for approval from the list."); load();
+  } catch (e) { say("Could not save: " + e.message); }
+});
+function act(label, cls, fn) { const b = el("button", cls, label); b.type = "button";
+  b.addEventListener("click", async () => { try { await fn(); load(); } catch (e) { say(label + " failed: " + e.message); } }); return b; }
+async function load() {
+  const qs = new URLSearchParams({ state: $("filter").value, q: $("q").value, limit: "100" });
+  if (!$("filter").value) qs.delete("state");
+  const d = await call("GET", "/content?" + qs.toString());
+  $("counts").textContent = Object.entries(d.counts).map(([k, v]) => k + ": " + v).join(" · ");
+  const tb = $("rows"); tb.textContent = "";
+  d.items.forEach(it => {
+    const tr = el("tr"); const t = el("td"); t.appendChild(el("div", null, it.title)); t.appendChild(el("div", "muted", it.url + " · " + it.content_id));
+    const s = el("td"); s.appendChild(el("span", "st " + it.state, it.state));
+    const pv = el("td", "muted", it.provenance.startsWith("bootstrap") ? "bootstrap (crawl, demo)" : "portal (maker: " + it.created_by + (it.reviewed_by ? ", checker: " + it.reviewed_by : "") + ")");
+    const a = el("td"); const id = it.content_id, v = it.version;
+    if (role === "editor" && it.state === "draft") a.appendChild(act("Submit", "", () => call("POST", `/drafts/${id}/${v}/submit`)));
+    if (role === "editor" && ["superseded", "withdrawn"].includes(it.state)) a.appendChild(act("Restore this version", "alt", () => call("POST", `/restore/${id}/${v}`)));
+    if (role === "approver" && it.state === "pending_approval") {
+      a.appendChild(act("Approve", "", () => call("POST", `/review/${id}/${v}`, { approve: true })));
+      a.appendChild(act("Reject", "warn", () => call("POST", `/review/${id}/${v}`, { approve: false, note: "rejected in demo" })));
+    }
+    if (role === "approver" && it.state === "approved") a.appendChild(act("Publish", "", () => call("POST", `/publish/${id}/${v}`)));
+    if (role === "approver" && it.state === "published") a.appendChild(act("Withdraw", "warn", () => call("POST", `/withdraw/${id}`, { note: "withdrawn in demo" })));
+    tr.append(t, s, el("td", null, "v" + v), pv, a); tb.appendChild(tr);
+  });
+}
+$("refresh").addEventListener("click", load); $("filter").addEventListener("change", load);
+load().catch(e => say("Portal unavailable: " + e.message));
+</script>
+</div></body></html>

@@ -1,9 +1,29 @@
+# Full demo: AskAU + simulated bank portal + mock content API (same process) + SQLite state volume.
+#   docker compose up --build                 -> http://localhost:8000  (portal: /portal.html, admin: /admin.html)
+# Optional Postgres session store:  docker compose --profile postgres up --build
+#   and set ASKAU_DATABASE_URL=postgresql://askau:${POSTGRES_PASSWORD}@postgres:5432/askau in .env
+# Light mode for weak machines: set ASKAU_LIGHT=1 in .env (no embedding model; lexical retrieval only).
 services:
   askau:
     build: .
     ports: ["8000:8000"]
     env_file: [.env]
+    environment:
+      ASKAU_ENV: ${ASKAU_ENV:-development}
     read_only: true
     tmpfs: [/tmp]
+    volumes: ["askau-state:/app/state"]
     mem_limit: 4g
     restart: unless-stopped
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: askau
+      POSTGRES_DB: askau
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: ["askau-pg:/var/lib/postgresql/data"]
+    restart: unless-stopped
+volumes:
+  askau-state:
+  askau-pg:
