@@ -89,7 +89,11 @@ class HybridIndex:
         self.bm25 = BM25().fit([tokenize(embed_text(c)) for c in self.chunks])
         self.emb = None
         if not light:
-            self.emb = np.load(os.path.join(idx, "embeddings.npy")).astype(np.float32)
+            if not os.path.exists(os.path.join(idx, "embeddings.npy")):
+                raise RuntimeError(f"{data_dir} has no embeddings (built in light mode); start with ASKAU_LIGHT=1 "
+                                   "or run a sync in full mode")
+            e = np.load(os.path.join(idx, "embeddings.npy"), mmap_mode="r")  # memory-mapped: shared page cache
+            self.emb = e if e.dtype == np.float32 else e.astype(np.float32)
             assert len(self.emb) == len(self.chunks), "index and chunks out of sync; rebuild"
         self.prior = np.array([CATEGORY_PRIOR.get(c["category"], 1.0) for c in self.chunks], dtype=np.float32)
         self.embedder = Embedder()

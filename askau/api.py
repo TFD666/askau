@@ -22,9 +22,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import config
 from .engine import Engine
 from .guard import scan_sensitive
+from .portal import routes as portal_routes
+from .portal.repo import ContentRepo, import_bootstrap
 from .store import SessionStore
+from .sync import DailyScheduler, KnowledgeStore, MockBankAPISource, SyncJobs, SyncPipeline
 
-DATA = os.environ.get("ASKAU_DATA", "data")
+DATA = os.environ.get("ASKAU_DATA", "data")          # bundled index (used until the first verified sync)
+STATE = os.environ.get("ASKAU_STATE_DIR", "state")
+PORTAL_ENABLED = os.environ.get("ASKAU_PORTAL", "1").lower() not in ("0", "false", "no")
+CONTENT_API_URL = os.environ.get("ASKAU_CONTENT_API_URL", "http://127.0.0.1:8000/mock-bank-api/v1")
 SNAPSHOT = os.environ.get("ASKAU_SNAPSHOT", "snapshot")
 WEB = os.path.join(os.path.dirname(__file__), "..", "web")
 RATE_PER_MIN = int(os.environ.get("ASKAU_RATE_PER_MIN", "20"))
@@ -43,6 +49,9 @@ app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials
                    allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
 engine: Engine | None = None
+kb: KnowledgeStore | None = None
+jobs: SyncJobs | None = None
+scheduler: DailyScheduler | None = None
 _lock = threading.Lock()
 store: SessionStore | None = None
 hits: dict[str, deque] = defaultdict(deque)
@@ -54,10 +63,55 @@ def get_engine() -> Engine:
     global engine
     with _lock:
         if engine is None:
-            engine = Engine(DATA)
+            engine = Engine(get_kb().active_dir())
             if not engine.index.light:
                 engine.index.embedder.model()  # warm up
     return engine
+
+
+def get_kb() -> KnowledgeStore:
+    global kb
+    if kb is None:
+        kb = KnowledgeStore(STATE, DATA)
+    return kb
+
+
+def _swap_engine(version_id: str):
+    """Loads the newly activated, verified knowledge version and swaps it in. The old engine keeps serving
+    until the new one is fully loaded; if loading fails the pointer is rolled back to the previous version."""
+    global engine
+    prev = engine.index.data_dir if engine else DATA
+    try:
+        new = Engine(get_kb().active_dir())
+    except Exception:
+        log.error("activated index failed to load; rolling back to previous version")
+        prev_id = os.path.basename(prev)
+        if prev != DATA:
+            get_kb().activate(prev_id)
+        else:
+            try:
+                os.remove(get_kb().active_pointer)
+            except FileNotFoundError:
+                pass
+        raise
+    with _lock:
+        engine = new
+
+
+def _make_pipeline() -> SyncPipeline:
+    import httpx
+    tok = os.environ.get("ASKAU_CONTENT_API_TOKEN", "")
+    client = httpx.Client(timeout=60, headers={"Authorization": f"Bearer {tok}"} if tok else {})
+    light = config.LIGHT
+    return SyncPipeline(MockBankAPISource(CONTENT_API_URL, client), get_kb(),
+                        embedder=None if light else get_engine().index.embedder, lexical_only=light)
+
+
+def get_jobs() -> SyncJobs:
+    global jobs
+    if jobs is None:
+        jobs = SyncJobs(_make_pipeline, on_activated=_swap_engine)
+    return jobs
 
 
 def get_store() -> SessionStore:
@@ -79,9 +133,20 @@ def _sweeper():
 
 @app.on_event("startup")
 def _startup():
+    if PORTAL_ENABLED:
+        repo = ContentRepo(os.environ.get("ASKAU_PORTAL_DB", os.path.join(STATE, "portal.db")))
+        portal_routes.set_repo(repo)
+        if not repo.counts() and os.environ.get("ASKAU_PORTAL_BOOTSTRAP", "1") != "0":
+            res = import_bootstrap(repo, os.path.join(DATA, "chunks.jsonl"))
+            log.info(json.dumps({"evt": "portal_bootstrap_import", **res}))
     get_engine()
     get_store()
     threading.Thread(target=_sweeper, daemon=True, name="session-sweeper").start()
+    global scheduler
+    if PORTAL_ENABLED and os.environ.get("ASKAU_SYNC_SCHEDULE", "1") != "0":
+        scheduler = DailyScheduler(get_jobs(), float(os.environ.get("ASKAU_SYNC_INTERVAL_H", "24")),
+                                   float(os.environ.get("ASKAU_SYNC_FIRST_DELAY_S", "300")))
+        scheduler.start()
     # Finding 6: report only whether the admin secret is configured, never its value
     log.info(json.dumps({"evt": "startup", "env": config.ENV, "admin_auth": config.admin_status(),
                          "session_store": get_store().kind, "light_mode": config.LIGHT,
@@ -203,6 +268,31 @@ def admin_status(authorization: str = Header("")):
             "traffic": {"requests": metrics["requests"], "by_status": metrics["by_status"],
                         "guards": metrics["guards"], "feedback": metrics["feedback"],
                         "latency_p50_ms": p(0.5), "latency_p95_ms": p(0.95)}}
+
+
+@app.post("/v1/admin/sync")
+def admin_sync(authorization: str = Header("")):
+    """On-demand sync (Point 3 core): same pipeline and job manager as the daily schedule."""
+    config.require_admin(authorization)
+    if not PORTAL_ENABLED:
+        raise HTTPException(409, "content sync is disabled (ASKAU_PORTAL=0)")
+    return get_jobs().start("admin")
+
+
+@app.get("/v1/admin/sync")
+def admin_sync_status(authorization: str = Header("")):
+    config.require_admin(authorization)
+    k = get_kb()
+    return {"jobs": get_jobs().status(), "active_version": k.active_id() or "bundled data/ (pre-sync)",
+            "active_dir_meta": get_engine().index.meta.get("sync"), "versions": k.versions(),
+            "next_scheduled_run": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(scheduler.next_run))
+            if scheduler and scheduler.next_run else None,
+            # synchronisation freshness only; content validity (is a rate still effective?) is a separate question
+            "freshness_note": "last_success is sync freshness, not proof that each document is currently valid"}
+
+
+app.include_router(portal_routes.portal)
+app.include_router(portal_routes.content_api)
 
 
 @app.get("/")

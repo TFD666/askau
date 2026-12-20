@@ -40,6 +40,7 @@ def api(tmp_path, monkeypatch, caplog):
     monkeypatch.setenv("ASKAU_ENV", "test")
     monkeypatch.setenv("ASKAU_CORS_ORIGINS", "https://registered.example.com")
     monkeypatch.delenv("ASKAU_DATABASE_URL", raising=False)
+    monkeypatch.setenv("ASKAU_PORTAL", "0")
     from askau import config
     importlib.reload(config)
     from askau import api as api_mod
