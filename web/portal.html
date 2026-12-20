@@ -33,7 +33,8 @@ they are a demonstration snapshot, not bank-approved content. AskAU reads only <
  <h3>New content or new version (editor)</h3>
  <div class="row"><input id="cid" placeholder="content_id (leave empty for new content)" size="30">
   <select id="cat"><option>product</option><option>rates</option><option>charges</option><option>faq</option><option>policy</option></select>
-  <input id="eff" placeholder="effective from (YYYY-MM-DD, optional)" size="28"></div>
+  <input id="eff" placeholder="effective from (YYYY-MM-DD, optional)" size="28">
+  <input id="effto" placeholder="effective to (YYYY-MM-DD, optional)" size="28"></div>
  <input id="title" class="wide" placeholder="Title"><div style="height:6px"></div>
  <input id="url" class="wide" placeholder="Page URL (https://...)"><div style="height:6px"></div>
  <input id="sec" class="wide" placeholder="Section heading (optional)"><div style="height:6px"></div>
@@ -72,7 +73,7 @@ $("login").addEventListener("click", async () => {
 $("save").addEventListener("click", async () => {
   try {
     const d = await call("POST", "/drafts", { content_id: $("cid").value.trim() || null, title: $("title").value, url: $("url").value,
-      category: $("cat").value, effective_from: $("eff").value.trim() || null, sections: [{ section: $("sec").value, text: $("body").value }] });
+      category: $("cat").value, effective_from: $("eff").value.trim() || null, effective_to: $("effto").value.trim() || null, sections: [{ section: $("sec").value, text: $("body").value }] });
     say("Draft saved: " + d.content_id + " v" + d.version + ". Submit it for approval from the list."); load();
   } catch (e) { say("Could not save: " + e.message); }
 });

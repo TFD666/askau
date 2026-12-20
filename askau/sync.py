@@ -136,6 +136,49 @@ def _load_dir(d: str) -> tuple[list[dict], np.ndarray | None, dict]:
     return chunks, emb, state
 
 
+def _sha(path: str) -> str | None:
+    if not os.path.exists(path):
+        return None
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def integrity(d: str) -> dict:
+    return {"chunks_sha256": _sha(os.path.join(d, "chunks.jsonl")),
+            "embeddings_sha256": _sha(os.path.join(d, "index", "embeddings.npy")),
+            "source_state_sha256": _sha(os.path.join(d, "source_state.json"))}
+
+
+def verify_version(d: str) -> list[str]:
+    """Integrity check of a stored knowledge version before (re)activation."""
+    problems = []
+    try:
+        meta = json.load(open(os.path.join(d, "index", "meta.json"), encoding="utf-8"))
+    except Exception:
+        return ["meta.json missing or unreadable"]
+    if not meta.get("sync", {}).get("verified"):
+        problems.append("version was never verified")
+    want = meta.get("integrity") or {}
+    have = integrity(d)
+    for k, v in want.items():
+        if v != have.get(k):
+            problems.append(f"{k} does not match (files changed or corrupt)")
+    if not want:
+        problems.append("no integrity record")
+    try:
+        chunks, emb, _ = _load_dir(d)
+        if emb is not None and len(emb) != len(chunks):
+            problems.append("embeddings and chunks differ in length")
+        if meta.get("chunks") != len(chunks):
+            problems.append("chunk count differs from meta")
+    except Exception as e:
+        problems.append(f"cannot load version ({type(e).__name__})")
+    return problems
+
+
 def text_key(c: dict) -> str:
     return hashlib.sha1((EMBED_MODEL + "\n" + embed_text(c)).encode("utf-8")).hexdigest()
 
@@ -225,7 +268,8 @@ class SyncPipeline:
                             "fetched_at": it.get("published_at"), "lastmod": it.get("published_at"),
                             "content_id": it["content_id"], "content_version": it["version"],
                             "source_hash": it["hash"], "published_at": it.get("published_at"),
-                            "effective_from": it.get("effective_from"), "provenance": it.get("provenance")})
+                            "effective_from": it.get("effective_from"), "effective_to": it.get("effective_to"),
+                            "provenance": it.get("provenance")})
         return out
 
     def run(self, job: dict | None = None) -> dict:
@@ -311,6 +355,7 @@ class SyncPipeline:
                          "embeddings": job["embeddings"], "verified": True, "built_at": now_iso(),
                          "duration_s": round(time.time() - t0, 1), "previous": os.path.basename(prev_dir)}}
         json.dump(state, open(os.path.join(tmp, "source_state.json"), "w", encoding="utf-8"))
+        meta["integrity"] = integrity(tmp)  # lets a later recovery prove these artifacts still belong together
         json.dump(meta, open(os.path.join(tmp, "index", "meta.json"), "w", encoding="utf-8"), indent=1)
         os.replace(tmp, out)
         stage("activate")
@@ -351,7 +396,10 @@ class SyncPipeline:
 
 # ---------------- job manager (single, shared by all entry points) ----------------
 class SyncJobs:
-    def __init__(self, make_pipeline, on_activated=None, history: int = 50):
+    """Single job manager for sync and index recovery. Job records and audit events are appended to
+    <state>/ops_jobs.jsonl so status and history survive restarts."""
+
+    def __init__(self, make_pipeline, on_activated=None, history: int = 50, log_path: str | None = None, kb=None):
         self.make_pipeline = make_pipeline
         self.on_activated = on_activated
         self.lock = threading.Lock()
@@ -359,6 +407,71 @@ class SyncJobs:
         self.history = history
         self.last_success: str | None = None
         self.last_attempt: str | None = None
+        self.log_path = log_path
+        self.kb = kb
+        if log_path and os.path.exists(log_path):
+            last = {}
+            for line in open(log_path, encoding="utf-8"):
+                try:
+                    j = json.loads(line)
+                except ValueError:
+                    continue
+                last[j["id"]] = j
+            self.jobs = sorted(last.values(), key=lambda j: j["started_at"], reverse=True)[:history]
+            for j in self.jobs:
+                if j["status"] == "running":
+                    j.update(status="failed", error="interrupted by a restart", failed_stage=j.get("stage"))
+            ok = [j for j in self.jobs if j["status"] == "succeeded" and j.get("type", "sync") == "sync"]
+            self.last_success = ok[0]["finished_at"] if ok else None
+            self.last_attempt = self.jobs[0]["started_at"] if self.jobs else None
+
+    def _persist(self, job: dict):
+        if not self.log_path:
+            return
+        os.makedirs(os.path.dirname(os.path.abspath(self.log_path)), exist_ok=True)
+        with open(self.log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({k: v for k, v in job.items()}, ensure_ascii=False) + "\n")
+
+    def recover(self, version_id: str, reason: str, actor: str = "admin", current_snapshot: int | None = None) -> dict:
+        """Point 5 index recovery: re-activates a previously verified knowledge version after re-checking its
+        integrity. Operational fallback only: it does not change published content in the portal."""
+        with self.lock:
+            if self.running():
+                return {"accepted": False, "reason": "a job is already running", "job": self.running()}
+            job = {"id": f"recover-{int(time.time() * 1000)}-{os.urandom(3).hex()}", "type": "recovery", "trigger": actor, "status": "running",
+                   "started_at": now_iso(), "stage": "verify", "reason": reason[:300],
+                   "active_before": self.kb.active_id() if self.kb else None, "target": version_id}
+            self.jobs.insert(0, job)
+            del self.jobs[self.history:]
+        try:
+            d = self.kb.version_dir(version_id)
+            if not os.path.isdir(d):
+                raise SyncError("verify", "unknown version")
+            problems = verify_version(d)
+            if problems:
+                raise SyncError("verify", "; ".join(problems)[:250])
+            meta = json.load(open(os.path.join(d, "index", "meta.json"), encoding="utf-8"))
+            snap = meta.get("sync", {}).get("snapshot_version")
+            if current_snapshot is not None and snap is not None and snap < current_snapshot:
+                job["warning"] = (f"this index reflects source snapshot {snap}, older than the portal's current "
+                                  f"snapshot {current_snapshot}: content withdrawn or changed since then may be served "
+                                  "until the next successful sync")
+            job["stage"] = "activate"
+            self.kb.activate(version_id)
+            if self.on_activated:
+                self.on_activated(version_id)
+            job.update(status="succeeded", finished_at=now_iso(), active_after=version_id)
+        except SyncError as e:
+            job.update(status="failed", finished_at=now_iso(), error=str(e)[:300], failed_stage=e.stage,
+                       active_after=self.kb.active_id() if self.kb else None)
+        except Exception as e:
+            if self.kb and job.get("active_before"):
+                self.kb.activate(job["active_before"])
+            job.update(status="failed", finished_at=now_iso(), error=f"unexpected {type(e).__name__}",
+                       active_after=self.kb.active_id() if self.kb else None)
+        self._persist(job)
+        log.info(json.dumps({"evt": "index_recovery", "status": job["status"], "target": version_id}))
+        return {"accepted": True, "job": job}
 
     def running(self) -> dict | None:
         return next((j for j in self.jobs if j["status"] == "running"), None)
@@ -367,7 +480,7 @@ class SyncJobs:
         with self.lock:
             if self.running():
                 return {"accepted": False, "reason": "a sync is already running", "job": self.running()}
-            job = {"id": f"sync-{int(time.time() * 1000)}", "trigger": trigger, "status": "running",
+            job = {"id": f"sync-{int(time.time() * 1000)}-{os.urandom(3).hex()}", "type": "sync", "trigger": trigger, "status": "running",
                    "started_at": now_iso(), "stage": "queued"}
             self.jobs.insert(0, job)
             del self.jobs[self.history:]
@@ -396,6 +509,7 @@ class SyncJobs:
             job.update(status="failed", finished_at=now_iso(), error=f"unexpected {type(e).__name__}",
                        failed_stage=job.get("stage"), kept_active="previous last-known-good version")
             log.error("sync crashed: %s", traceback.format_exc(limit=3))
+        self._persist(job)
 
     def status(self) -> dict:
         return {"running": self.running(), "last_attempt": self.last_attempt, "last_success": self.last_success,

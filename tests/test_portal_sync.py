@@ -312,3 +312,51 @@ def test_engine_loads_synced_version(env):
     idx = HybridIndex(env["kb"].active_dir(), light=True)
     hits = idx.search(["super saver fd 444 days"], k=3)
     assert hits and "Super Saver" in hits[0]["title"]
+
+
+# ---------------- Point 5: index recovery, Point 3: persistent job history ----------------
+def test_index_recovery_verifies_and_warns(env, tmp_path):
+    v1 = env["pipeline"]().run()["version_id"]
+    publish_new(env["client"])
+    import time as _t
+    _t.sleep(1.1)
+    v2 = env["pipeline"]().run()["version_id"]
+    assert v1 != v2 and env["kb"].active_id() == v2
+    jobs = SyncJobs(lambda: env["pipeline"](), log_path=str(tmp_path / "ops.jsonl"), kb=env["kb"])
+    r = jobs.recover(v1, "bad answers after v2", current_snapshot=env["repo"].snapshot_version())
+    assert r["job"]["status"] == "succeeded" and env["kb"].active_id() == v1
+    assert r["job"]["active_before"] == v2 and "older than the portal" in r["job"]["warning"]
+    # tampered version is refused and the active one is kept
+    with open(os.path.join(env["kb"].version_dir(v2), "chunks.jsonl"), "a") as f:
+        f.write('{"id": "evil"}\n')
+    r = jobs.recover(v2, "try tampered")
+    assert r["job"]["status"] == "failed" and env["kb"].active_id() == v1
+    # history survives a restart
+    again = SyncJobs(lambda: env["pipeline"](), log_path=str(tmp_path / "ops.jsonl"), kb=env["kb"])
+    assert [j["type"] for j in again.jobs[:2]] == ["recovery", "recovery"]
+
+
+def test_job_history_persisted(env, tmp_path):
+    jobs = SyncJobs(lambda: env["pipeline"](), log_path=str(tmp_path / "ops.jsonl"), kb=env["kb"])
+    jobs.start("admin", wait=True)
+    again = SyncJobs(lambda: env["pipeline"](), log_path=str(tmp_path / "ops.jsonl"), kb=env["kb"])
+    assert again.jobs[0]["status"] == "succeeded" and again.last_success
+
+
+def test_effective_dates_flow_to_chunks_and_are_validated(env):
+    c = env["client"]
+    d = c.post("/portal/api/drafts", headers=h(ED), json={"title": "Old offer", "url": "https://www.au.bank.in/old-offer",
+               "effective_from": "2025-01-01", "effective_to": "2024-01-01",
+               "sections": [{"text": "An expired offer that should be validated before approval."}]}).json()
+    assert c.post(f"/portal/api/drafts/{d['content_id']}/1/submit", headers=h(ED)).status_code == 409
+    d = c.post("/portal/api/drafts", headers=h(ED), json={"title": "Window offer", "url": "https://www.au.bank.in/window",
+               "effective_from": "2025-01-01", "effective_to": "2025-12-31",
+               "sections": [{"text": "A dated offer valid only in 2025 for resident customers of the bank."}]}).json()
+    cid = d["content_id"]
+    c.post(f"/portal/api/drafts/{cid}/1/submit", headers=h(ED))
+    c.post(f"/portal/api/review/{cid}/1", headers=h(AP), json={"approve": True})
+    c.post(f"/portal/api/publish/{cid}/1", headers=h(AP))
+    env["pipeline"]().run()
+    ch = [json.loads(l) for l in open(os.path.join(env["kb"].active_dir(), "chunks.jsonl"))]
+    mine = [x for x in ch if x.get("content_id") == cid]
+    assert mine and mine[0]["effective_to"] == "2025-12-31" and mine[0]["effective_from"] == "2025-01-01"

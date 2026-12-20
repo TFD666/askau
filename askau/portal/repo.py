@@ -56,6 +56,10 @@ class ContentRepo:
             event TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, note TEXT);
         CREATE INDEX IF NOT EXISTS ix_versions_state ON versions(state);
         """)
+        try:  # content validity window end (Point 2); added after the first schema
+            self.db.execute("ALTER TABLE versions ADD COLUMN effective_to TEXT")
+        except sqlite3.OperationalError:
+            pass
 
     # ---------- helpers ----------
     def _q(self, sql, args=(), one=False):
@@ -113,9 +117,20 @@ class ContentRepo:
             errs.append("content is too short to be useful (min 40 characters)")
         return errs
 
+    @staticmethod
+    def validate_dates(effective_from: str | None, effective_to: str | None) -> list[str]:
+        errs = []
+        for name, v in (("effective_from", effective_from), ("effective_to", effective_to)):
+            if v and not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
+                errs.append(f"{name} must be YYYY-MM-DD")
+        if effective_from and effective_to and not errs and effective_to < effective_from:
+            errs.append("effective_to is before effective_from")
+        return errs
+
     # ---------- maker ----------
     def create_draft(self, actor: str, title: str, url: str, sections: list[dict], category: str = "product",
-                     doc_type: str = "html", content_id: str | None = None, effective_from: str | None = None) -> dict:
+                     doc_type: str = "html", content_id: str | None = None, effective_from: str | None = None,
+                     effective_to: str | None = None) -> dict:
         sections = [{"section": (s.get("section") or "")[:200], "text": (s.get("text") or "").strip(),
                      "kind": s.get("kind") or "text", "page": s.get("page")} for s in sections or []]
         with self.lock:
@@ -130,10 +145,10 @@ class ContentRepo:
                 content_id = "c-" + uuid.uuid4().hex[:12]
                 version = 1
             self._q("""INSERT INTO versions (content_id, version, state, title, url, category, doc_type, sections, hash,
-                       provenance, effective_from, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       provenance, effective_from, effective_to, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (content_id, version, "draft", title.strip(), url.strip(), category, doc_type,
                      json.dumps(sections, ensure_ascii=False), body_hash(title.strip(), url.strip(), sections),
-                     PORTAL_PROVENANCE, effective_from, actor, now_iso()))
+                     PORTAL_PROVENANCE, effective_from, effective_to, actor, now_iso()))
             self._event(content_id, version, "draft_created", actor)
         return self.get(content_id, version)
 
@@ -155,7 +170,8 @@ class ContentRepo:
         v = self.get(cid, version)
         if not v or v["state"] != "draft":
             raise PortalError("only drafts can be submitted")
-        errs = self.validate(v["title"], v["url"], v["sections"])
+        errs = self.validate(v["title"], v["url"], v["sections"]) + \
+            self.validate_dates(v.get("effective_from"), v.get("effective_to"))
         self._q("UPDATE versions SET validation=? WHERE content_id=? AND version=?",
                 (json.dumps({"ok": not errs, "errors": errs, "at": now_iso()}), cid, version))
         if errs:
@@ -268,6 +284,7 @@ class ContentRepo:
             out.append({"content_id": v["content_id"], "version": v["version"], "status": "published",
                         "hash": v["hash"], "title": v["title"], "url": v["url"], "category": v["category"],
                         "doc_type": v["doc_type"], "sections": v["sections"], "effective_from": v["effective_from"],
+                        "effective_to": v.get("effective_to"),
                         "published_at": v["published_at"], "provenance": v["provenance"],
                         "approved_by": v["reviewed_by"]})
         return {"snapshot_version": snap, "page": page, "page_size": page_size, "total_pages": pages,

@@ -157,6 +157,11 @@ class Engine:
         parts = []
         for i, c in enumerate(srcs, 1):
             head = c["title"] + (f" > {c['section']}" if c.get("section") else "")
+            eff = str(c.get("effective_from") or "")[:10]
+            if eff and eff > time.strftime("%Y-%m-%d"):
+                head += f"\n[Announced: effective from {eff}, NOT yet in effect. Say so if you use it.]"
+            elif eff:
+                head += f"\n[Effective from {eff}]"
             parts.append(f"<source n=\"{i}\" url=\"{c['url']}\">\n{head}\n{c['text'][:1600]}\n</source>")
         return "\n".join(parts)
 
@@ -310,7 +315,11 @@ class Engine:
         res["queries"] = queries
         res["retrieved"] = [h["url"] for h in hits]
         # Finding 3 / 15: only evidence about the requested product and customer segment may reach the answer
-        kept = [h for h in hits if intent.applicable(h, want_p, want_s)]
+        today = time.strftime("%Y-%m-%d")
+        # Point 2 content validity: a synced record can still be expired; never use it as evidence
+        expired = [h for h in hits if h.get("effective_to") and str(h["effective_to"])[:10] < today]
+        res["dropped_expired"] = [h["url"] for h in expired][:8]
+        kept = [h for h in hits if h not in expired and intent.applicable(h, want_p, want_s)]
         res["dropped_inapplicable"] = [h["url"] for h in hits if h not in kept][:8]
         srcs = kept[:TOP_SOURCES]
         best_dense = max((h.get("dense_cos", 0) for h in srcs[:3]), default=0)

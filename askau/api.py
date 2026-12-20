@@ -130,7 +130,8 @@ def _make_pipeline() -> SyncPipeline:
 def get_jobs() -> SyncJobs:
     global jobs
     if jobs is None:
-        jobs = SyncJobs(_make_pipeline, on_activated=_swap_engine)
+        jobs = SyncJobs(_make_pipeline, on_activated=_swap_engine, log_path=os.path.join(STATE, "ops_jobs.jsonl"),
+                        kb=get_kb())
     return jobs
 
 
@@ -303,12 +304,30 @@ def admin_sync(authorization: str = Header("")):
 def admin_sync_status(authorization: str = Header("")):
     config.require_admin(authorization)
     k = get_kb()
-    return {"jobs": get_jobs().status(), "active_version": k.active_id() or "bundled data/ (pre-sync)",
+    src_snap = portal_routes.repo().snapshot_version() if PORTAL_ENABLED else None
+    act = (get_engine().index.meta.get("sync") or {}).get("snapshot_version")
+    return {"jobs": get_jobs().status(),
+            "source_snapshot_version": src_snap, "active_snapshot_version": act,
+            "index_behind_source": (src_snap is not None and (act is None or act < src_snap)), "active_version": k.active_id() or "bundled data/ (pre-sync)",
             "active_dir_meta": get_engine().index.meta.get("sync"), "versions": k.versions(),
             "next_scheduled_run": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(scheduler.next_run))
             if scheduler and scheduler.next_run else None,
             # synchronisation freshness only; content validity (is a rate still effective?) is a separate question
             "freshness_note": "last_success is sync freshness, not proof that each document is currently valid"}
+
+
+class RecoverIn(BaseModel):
+    version_id: str = Field(..., max_length=60, pattern=r"^[0-9TZs-]+$")
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+@app.post("/v1/admin/index/recover")
+def admin_recover(body: RecoverIn, authorization: str = Header("")):
+    """Point 5: re-activate a previously verified index version (integrity re-checked first). Does not change
+    the bank portal's published content; restore content in the portal instead when that is what is needed."""
+    config.require_admin(authorization)
+    snap = portal_routes.repo().snapshot_version() if PORTAL_ENABLED else None
+    return get_jobs().recover(body.version_id, body.reason, "admin", snap)
 
 
 app.include_router(portal_routes.portal)

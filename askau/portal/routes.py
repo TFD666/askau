@@ -69,6 +69,7 @@ class DraftIn(BaseModel):
     category: str = Field("product", max_length=30)
     content_id: str | None = Field(None, max_length=40)
     effective_from: str | None = Field(None, max_length=30)
+    effective_to: str | None = Field(None, max_length=30)
 
 
 class ReviewIn(BaseModel):
@@ -109,7 +110,8 @@ def create_draft(body: DraftIn, authorization: str = Header("")):
     who = _who(authorization, "editor")
     try:
         return repo().create_draft(who, body.title, body.url, [s.model_dump() for s in body.sections], body.category,
-                                   content_id=body.content_id, effective_from=body.effective_from)
+                                   content_id=body.content_id, effective_from=body.effective_from,
+                                   effective_to=body.effective_to)
     except PortalError as e:
         _err(e)
 
@@ -194,5 +196,5 @@ def content_item(cid: str, authorization: str = Header("")):
     if not v:
         raise HTTPException(404, "no published version")
     return {k: v[k] for k in ("content_id", "version", "hash", "title", "url", "category", "doc_type", "sections",
-                              "effective_from", "published_at", "provenance")} | {"status": "published",
+                              "effective_from", "effective_to", "published_at", "provenance")} | {"status": "published",
                                                                                   "approved_by": v["reviewed_by"]}

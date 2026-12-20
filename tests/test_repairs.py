@@ -291,3 +291,18 @@ def test_nri_followup_allows_nre_sources():
     e = make_engine([NRE], [ans("NRE FD rates for 24 months 1 day to 30 months are 7.00% to 7.10% [1].")])
     r = e.answer("And for NRIs?", FD_HISTORY)
     assert r["status"] == "answered"
+
+
+# ---------------- Point 2 core: content validity window ----------------
+def test_expired_content_is_never_evidence():
+    old = dict(FD_RATES, id="old", effective_to="2020-01-01")
+    e = make_engine([old], [ans("For 2 years the rate is 7.25% p.a. [1].")])
+    r = e.answer("FD rate for 2 years?")
+    assert r["status"] != "answered" and FD_RATES["url"] in r["dropped_expired"]
+
+
+def test_future_effective_content_is_labelled_for_the_model():
+    nxt = dict(FD_RATES, id="next", effective_from="2099-01-01")
+    e = make_engine([nxt], [ans("From 2099-01-01 the 2 year rate will be 7.25% p.a. [1].")])
+    e.answer("FD rate for 2 years?")
+    assert "NOT yet in effect" in e.llm.prompts[-1][1]
