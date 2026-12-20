@@ -165,6 +165,21 @@ configurable branding, placement and behaviour and minimal impact"; it does not 
 size limit, so the existing vanilla widget was kept and packaged rather than rewritten.
 `npm run build` in the package folder regenerates both `dist/` and `web/widget.js`.
 
+## Guided journeys (Point 4)
+
+The start screen shows four step-by-step journeys (open an account, fixed deposits, loans, help with a banking
+process) next to the existing suggestion chips. Each journey is two short steps in `web/journeys.js`, in English,
+Hindi and Hinglish. The last choice builds a plain standalone question (for example "What are the interest rates
+for a fixed deposit for senior citizens at AU Small Finance Bank?") and sends it to `/v1/chat` in the same session,
+so retrieval, citations and every guard apply as usual. The journey file holds no rates, rules or procedures. Users
+can go back a step, exit, or just type a question at any point. If `journeys.js` is missing or a journey is
+malformed, the chat falls back to simple one-tap chips.
+
+Verified: `node tests/browser/journeys.test.js` (19/19 against a live light-mode server, including keyboard use,
+Hindi, 360 px width and a broken config). All 43 journey end questions were sent to the API in light, extractive mode:
+42 answered with sources, and "lost or stolen card" was routed to the official channel, which is the intended
+behaviour. Not checked in LLM mode yet. Journeys are developer-edited config; an admin editor is out of scope.
+
 ## Simulated bank portal and content sync (Point 1)
 
 The bank owns its content; AskAU only consumes published content. For the demo, a **simulated bank content
@@ -265,7 +280,7 @@ askau/config.py           environment config: CORS, admin secret, light mode
 askau/portal/             simulated bank portal + mock content API (demo)
 askau/sync.py             content sync pipeline, index versions, job manager, daily scheduler
 askau/api.py              FastAPI app
-web/                      widget.js, chat.html, demo page, admin page, portal page
+web/                      widget.js, chat.html, journeys.js (guided journeys), demo, admin and portal pages
 eval/                     benchmark questions, runner, results
 data/                     chunks, facts and vector index built from the snapshot
 ```

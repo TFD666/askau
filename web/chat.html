@@ -34,6 +34,16 @@
   .chip { border: 1px solid var(--brand); color: var(--brand); background: #fff; border-radius: 16px; padding: 6px 10px;
           font-size: 13px; cursor: pointer; }
   .chip:hover, .chip:focus-visible { background: var(--brand); color: #fff; }
+  .jcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .jcard { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 10px; cursor: pointer;
+           font: inherit; color: var(--ink); display: flex; flex-direction: column; gap: 3px; }
+  .jcard:hover, .jcard:focus-visible { border-color: var(--brand); outline: 2px solid var(--brand); outline-offset: 1px; }
+  .jcard b { font-size: 14px; } .jcard span { font-size: 12px; color: var(--muted); }
+  .jhead { font-size: 12px; color: var(--muted); }
+  .journey { white-space: normal; display: flex; flex-direction: column; gap: 8px; width: 88%; }
+  .jnav { display: flex; gap: 8px; }
+  .jnav button { border: none; background: none; color: var(--brand); text-decoration: underline; cursor: pointer; font: inherit; font-size: 13px; padding: 4px 2px; }
+  .chip:focus-visible, .jnav button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   .meta { font-size: 11px; color: var(--muted); margin-top: 6px; display: flex; gap: 8px; align-items: center; white-space: normal; }
   .meta button { border: none; background: none; cursor: pointer; font-size: 14px; padding: 2px; }
   form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); background: #fff; }
@@ -69,6 +79,7 @@
 </form>
 <div class="note" id="voice-note" role="status" aria-live="polite" hidden></div>
 <div class="note" id="note">Never share OTP, PIN, CVV or passwords. AskAU only gives general information and cannot do transactions.</div>
+<script src="journeys.js"></script>
 <script>
 (function () {
   "use strict";
@@ -83,15 +94,18 @@
           sugg: ["Which savings account suits me?", "Documents needed to open a savings account", "What are FD interest rates for senior citizens?",
                  "Latest schedule of charges", "I think I was scammed, what should I do?"],
           journeys: ["Open an account", "Fixed deposits", "Loans", "Credit & debit cards", "Safe banking"],
-          ph: "Ask about accounts, FDs, loans, cards…", src: "Sources", fresh: "page captured", helpful: "Was this helpful?", typing: "Looking it up…" },
+          ph: "Ask about accounts, FDs, loans, cards…", src: "Sources", fresh: "page captured", helpful: "Was this helpful?", typing: "Looking it up…",
+          jhead: "Guided help", step: "Step", back: "Back", exit: "Exit guided help", closed: "Guided help closed. You can type any question." },
     hi: { hello: "नमस्ते! मैं AU Small Finance Bank की सार्वजनिक वेबसाइट से जवाब देता हूँ, स्रोत लिंक के साथ। मैं कैसे मदद करूँ?",
           sugg: ["बचत खाता खोलने के लिए कौन से दस्तावेज़ चाहिए?", "वरिष्ठ नागरिकों के लिए FD ब्याज दर क्या है?", "डिजिटल बैंकिंग यूनिट क्या है?", "धोखाधड़ी होने पर क्या करें?"],
           journeys: ["खाता खोलें", "सावधि जमा (FD)", "लोन", "कार्ड", "सुरक्षित बैंकिंग"],
-          ph: "खाते, FD, लोन, कार्ड के बारे में पूछें…", src: "स्रोत", fresh: "पेज लिया गया", helpful: "क्या यह मददगार था?", typing: "खोज रहा हूँ…" },
+          ph: "खाते, FD, लोन, कार्ड के बारे में पूछें…", src: "स्रोत", fresh: "पेज लिया गया", helpful: "क्या यह मददगार था?", typing: "खोज रहा हूँ…",
+          jhead: "मार्गदर्शित मदद", step: "चरण", back: "पीछे", exit: "मार्गदर्शन बंद करें", closed: "मार्गदर्शन बंद हुआ। आप कोई भी सवाल लिख सकते हैं।" },
     hinglish: { hello: "Namaste! Main AU Small Finance Bank ki public website se jawab deta hoon, source link ke saath. Kya jaanna hai?",
           sugg: ["Savings account kholne ke liye kya documents chahiye?", "FD pe byaj dar kitni hai?", "Home loan ke liye eligibility kya hai?", "Credit card ka annual fee kitna hai?"],
           journeys: ["Account kholna", "FD", "Loan", "Cards", "Safe banking"],
-          ph: "Accounts, FD, loan, cards ke baare mein poochiye…", src: "Sources", fresh: "page liya gaya", helpful: "Kya yeh madadgaar tha?", typing: "Dhoondh raha hoon…" }
+          ph: "Accounts, FD, loan, cards ke baare mein poochiye…", src: "Sources", fresh: "page liya gaya", helpful: "Kya yeh madadgaar tha?", typing: "Dhoondh raha hoon…",
+          jhead: "Guided help", step: "Step", back: "Peeche", exit: "Guided help band karein", closed: "Guided help band. Aap koi bhi sawaal likh sakte hain." }
   };
   const JOURNEY_Q = {
     "Open an account": "How can I open a savings account with AU and what documents are needed?",
@@ -193,10 +207,81 @@
     log.appendChild(c); scroll();
   }
 
+  // ---- Guided journeys (config in journeys.js; the final question goes through /v1/chat like any other) ----
+  function tr(v) { return v == null ? "" : typeof v === "string" ? v : (v[lang] || v.en || ""); }
+  function validJourney(j) {
+    try {
+      if (!j || !j.id || !tr(j.title) || !Array.isArray(j.steps) || !j.steps.length) return false;
+      const ids = new Set(j.steps.map(s => s && s.id));
+      return j.steps.every(s => s && s.id && tr(s.prompt) && Array.isArray(s.options) && s.options.length &&
+        s.options.every(o => o && tr(o.label) && ((o.next && ids.has(o.next)) || tr(o.ask))));
+    } catch (e) { return false; }
+  }
+  const JOURNEYS = (window.ASKAU_JOURNEYS && Array.isArray(window.ASKAU_JOURNEYS.journeys) ? window.ASKAU_JOURNEYS.journeys : []).filter(validJourney);
+  let jstate = null;   // {j, panel, path: [{stepId, option}]}
+
+  function closeJourney(announce) {
+    if (!jstate) return;
+    jstate.panel.remove(); jstate = null;
+    if (announce) { log.appendChild(el("div", "msg bot", T[lang].closed)); scroll(); q.focus(); }
+  }
+  function startJourney(j) {
+    closeJourney(false);
+    const panel = el("div", "msg bot journey"); panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", T[lang].jhead + ": " + tr(j.title));
+    log.appendChild(panel);
+    jstate = { j, panel, path: [] };
+    renderStep(j.steps[0].id);
+  }
+  function renderStep(stepId) {
+    const { j, panel, path } = jstate, step = j.steps.find(s => s.id === stepId);
+    panel.textContent = "";
+    panel.appendChild(el("div", "jhead", tr(j.title) + " · " + T[lang].step + " " + (path.length + 1)));
+    const h = el("div", null, tr(step.prompt)); h.id = "jprompt-" + Date.now(); panel.appendChild(h);
+    const opts = el("div", "chips"); opts.setAttribute("role", "group"); opts.setAttribute("aria-labelledby", h.id);
+    step.options.forEach(o => {
+      const b = el("button", "chip", tr(o.label)); b.type = "button";
+      b.addEventListener("click", () => choose(stepId, o));
+      opts.appendChild(b);
+    });
+    panel.appendChild(opts);
+    const nav = el("div", "jnav");
+    if (path.length) { const back = el("button", null, "← " + T[lang].back); back.type = "button";
+      back.addEventListener("click", () => { const prev = jstate.path.pop(); renderStep(prev.stepId); }); nav.appendChild(back); }
+    const ex = el("button", null, "✕ " + T[lang].exit); ex.type = "button"; ex.addEventListener("click", () => closeJourney(true));
+    nav.appendChild(ex); panel.appendChild(nav);
+    scroll(); opts.firstChild.focus();
+  }
+  function buildQuestion(template, path) {
+    const vals = {}; path.forEach(p => { vals[p.stepId] = tr(p.option.value) || tr(p.option.label); });
+    return tr(template).replace(/\{(\w+)\}/g, (m, k) => vals[k] || "").replace(/\s+/g, " ").trim();
+  }
+  function choose(stepId, o) {
+    if (busy) return;
+    jstate.path.push({ stepId, option: o });
+    if (o.next) { renderStep(o.next); return; }
+    const question = buildQuestion(o.ask, jstate.path);
+    closeJourney(false);
+    ask(question);
+  }
+  function journeyCards() {
+    const wrap = el("div", "jcards"); wrap.setAttribute("role", "group"); wrap.setAttribute("aria-label", T[lang].jhead);
+    JOURNEYS.forEach(j => {
+      const b = el("button", "jcard"); b.type = "button"; b.dataset.journey = j.id;
+      b.appendChild(el("b", null, (j.icon ? j.icon + " " : "") + tr(j.title)));
+      if (tr(j.desc)) b.appendChild(el("span", null, tr(j.desc)));
+      b.addEventListener("click", () => startJourney(j));
+      wrap.appendChild(b);
+    });
+    log.appendChild(wrap);
+  }
+
   function greet() {
+    jstate = null;
     log.textContent = "";
     log.appendChild(el("div", "msg bot", T[lang].hello));
-    chips(T[lang].journeys, lang === "en" ? JOURNEY_Q : null);
+    if (JOURNEYS.length) journeyCards();
+    else chips(T[lang].journeys, lang === "en" ? JOURNEY_Q : null);   // fallback when journeys.js is missing or invalid
     chips(T[lang].sugg);
     q.placeholder = T[lang].ph;
   }
@@ -205,6 +290,7 @@
   async function ask(text) {
     text = (text || "").trim();
     if (!text || busy) return;
+    closeJourney(false);
     busy = true; addUser(text); q.value = "";
     const t = el("div", "msg bot typing", T[lang].typing); log.appendChild(t); scroll();
     try {
