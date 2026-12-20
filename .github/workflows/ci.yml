@@ -6,8 +6,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
       # everything in requirements.txt except the embedding stack (torch/transformers): tests use fakes for the model
       - run: pip install pytest numpy==2.5.5 httpx==0.29.0 rapidfuzz==4.0.1 fastapi==0.168.3 pydantic==2.14.4 selectolax==1.0.2 pdfplumber==0.11.11
