@@ -281,6 +281,8 @@ class Engine:
                                       "hinglish": "Main sirf AU Small Finance Bank ke products aur services ke baare mein, AU ki website "
                                                   "se jawab de sakta hoon."}[lang], guard="other_bank")
 
+        if intent.clearly_out_of_scope(clean):
+            return done("not_found", intent.OUT_OF_SCOPE_REPLY[lang], guard="out_of_scope")
         # 3b. future / prediction questions about rates or charges: never answered with a dated number (Finding 2)
         if intent.asks_future_value(clean):
             return done("not_found", intent.FUTURE_REPLY[lang], guard="future_question",

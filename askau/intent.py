@@ -66,8 +66,8 @@ def products_in(text: str) -> set[str]:
     return {k for k, rx in PRODUCTS.items() if rx.search(text or "")}
 
 
-def source_products(src: dict) -> set[str]:
-    ident = " ".join([src.get("title", ""), src.get("section", ""), src.get("url", "")])
+def source_products(src: dict, with_section: bool = True) -> set[str]:
+    ident = " ".join([src.get("title", ""), src.get("section", "") if with_section else "", src.get("url", "")])
     return {k for k, rx in SOURCE_PRODUCTS.items() if rx.search(ident)}
 
 
@@ -83,13 +83,15 @@ def source_segments(src: dict) -> set[str]:
 def applicable(src: dict, want_products: set[str], want_segments: set[str]) -> bool:
     """A source applies if it is about one of the requested products (or names no product at all), and it is
     not specific to a customer segment the user did not ask about."""
-    sp = source_products(src)
-    if want_products and sp:
-        allowed = set(want_products)
-        for p in want_products:
-            allowed |= RELATED.get(p, set())
-        if not (sp & allowed):
-            return False
+    allowed = set(want_products)
+    for p in want_products:
+        allowed |= RELATED.get(p, set())
+    # the page's own product (title + URL) decides first: a credit-card page that mentions UPI in one section is
+    # still a credit-card page and is not evidence for a general UPI question
+    primary = source_products(src, with_section=False)
+    sp = primary or source_products(src)
+    if want_products and sp and not (sp & allowed):
+        return False
     ss = source_segments(src)
     if ss - want_segments:
         return False
@@ -172,3 +174,22 @@ _TYPO_RE = re.compile(r"\b(" + "|".join(map(re.escape, TYPOS)) + r")\b", re.I)
 
 def normalise_typos(text: str) -> str:
     return _TYPO_RE.sub(lambda m: TYPOS[m.group(1).lower()], text or "")
+
+
+# ---------- clearly out-of-scope topics (deterministic backstop; the model also abstains in LLM mode) ----------
+OUT_OF_SCOPE = re.compile(
+    r"\b(weather|temperature today|rain(fall)? forecast|cricket|ipl|football|movie|film|song|recipe|horoscope|"
+    r"bitcoin|crypto(currency)?|ethereum|nft|stock tips?|share price|sensex|nifty|lottery|betting|"
+    r"mobile phone under|laptop under|best phone)\b", re.I)
+SAFETY_TOPIC = re.compile(r"\b(frauds?|scams?|scammers?|phishing|safe|safety|cheat\w*|thagi|dhokha)\b", re.I)
+
+
+def clearly_out_of_scope(text: str) -> bool:
+    return bool(OUT_OF_SCOPE.search(text or "")) and not SAFETY_TOPIC.search(text or "")
+
+
+OUT_OF_SCOPE_REPLY = {
+    "en": "I can only help with AU Small Finance Bank's products, services, charges and safe-banking guidance, so I can't answer this.",
+    "hi": "मैं केवल AU Small Finance Bank के उत्पादों, सेवाओं, शुल्कों और सुरक्षित बैंकिंग के बारे में मदद कर सकता हूँ, इसलिए इसका जवाब नहीं दे सकता।",
+    "hinglish": "Main sirf AU Small Finance Bank ke products, services, charges aur safe banking mein madad kar sakta hoon, isliye iska jawab nahi de sakta.",
+}

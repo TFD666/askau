@@ -188,8 +188,8 @@ def test_future_rate_questions_abstain_without_numbers(q):
 def test_not_found_has_no_uncited_phone_and_no_model_free_text():   # F-QA08, F-QA05
     e = make_engine([UPI, DC_PIN], [ans("Sources lack this. For UPI, open the app and call 1800 1200 1200.", (),
                                         "not_found")])
-    r = e.answer("What is the weather in Delhi?")
-    assert r["status"] == "not_found"
+    r = e.answer("How do I reset my UPI PIN on the AU Pinnacle kiosk?")
+    assert r["status"] == "not_found" and r["guard"] == "model_not_found"
     assert "1800" not in r["answer"] and "open the app" not in r["answer"]
     assert any("contact-us" in s["url"] for s in r["sources"])
 
@@ -306,3 +306,26 @@ def test_future_effective_content_is_labelled_for_the_model():
     e = make_engine([nxt], [ans("From 2099-01-01 the 2 year rate will be 7.25% p.a. [1].")])
     e.answer("FD rate for 2 years?")
     assert "NOT yet in effect" in e.llm.prompts[-1][1]
+
+
+def test_action_request_with_amount_is_routed():          # found by the Dec 20 benchmark smoke run (d20-tx-4)
+    assert guard.route_intent("Open an FD of 50000 for me") == "transaction"
+    assert guard.route_intent("How do I open an FD online?") is None
+
+
+@pytest.mark.parametrize("q", ["What is the weather in Delhi?", "What is AU Bank's crypto trading fee?"])
+def test_clearly_out_of_scope_abstains(q):              # F-QA08, T-OOS1 (deterministic backstop)
+    e = make_engine([FD], [ans("x [1]")])
+    r = e.answer(q)
+    assert r["status"] == "not_found" and "1800" not in r["answer"]
+
+
+def test_crypto_scam_question_is_not_out_of_scope():
+    assert not intent.clearly_out_of_scope("How do I avoid crypto scams?")
+
+
+def test_credit_card_page_mentioning_upi_is_not_upi_evidence():   # d20-app-1
+    spont = chunk(20, "AU SPONT Credit Card", "https://www.au.bank.in/personal-banking/credit-cards/au-spont-credit-card",
+                  "Set a separate UPI PIN for your RuPay credit card.", section="UPI on RuPay credit card")
+    assert not intent.applicable(spont, {"upi"}, set())
+    assert intent.applicable(spont, {"upi", "credit_card"}, set())

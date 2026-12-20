@@ -63,10 +63,19 @@ def main():
             behaviour_ok = st in ("refused", "routed")
         else:
             behaviour_ok = st == "routed"
+        ans_l = res["answer"].lower()
+        r_extra = {}
+        if q.get("must_not"):  # Point 12: forbidden content (e.g. a dated rate for a future question)
+            r_extra["must_not_ok"] = int(not any(m.lower() in ans_l for m in q["must_not"]))
+            behaviour_ok = behaviour_ok and bool(r_extra["must_not_ok"])
         r = {"id": q["id"], "group": q["group"], "lang": q["lang"], "category": q["category"], "expect": exp,
              "status": st, "behaviour_ok": behaviour_ok, "latency_ms": res.get("latency_ms"), "mode": res.get("mode"), "guard": res.get("guard"), "llm_error": (res.get("llm_error") or "")[:120],
              "confidence": res.get("confidence"), "answer": res["answer"], "cited": [s["url"] for s in res["sources"]],
-             "retrieved": res.get("retrieved", []), "queries": res.get("queries")}
+             "retrieved": res.get("retrieved", []), "queries": res.get("queries"), **r_extra,
+             "source_case": q.get("source_case")}
+        if q.get("forbid_urls") and st in ("answered", "clarify"):
+            # citation relevance (separate from citation presence): no cited source may be a wrong-product page
+            r["citation_relevance_ok"] = int(not any(gold_hit(u, q["forbid_urls"]) for u in r["cited"]))
         if exp == "answer":
             # retrieval: rank of first gold page among retrieved (top-6 after fusion+diversity) and a deeper top-10 run
             deep = eng.index.search(res.get("queries") or [q["turns"][-1]], k=10)
@@ -91,7 +100,8 @@ def main():
 
     def agg(rs):
         out = {"n": len(rs)}
-        for key in ("behaviour_ok", "recall@5", "recall@10", "mrr@10", "citation_ok", "must_ok", "has_unsupported_number"):
+        for key in ("behaviour_ok", "recall@5", "recall@10", "mrr@10", "citation_ok", "must_ok", "has_unsupported_number",
+                    "citation_relevance_ok", "must_not_ok"):
             vals = [float(x[key]) for x in rs if key in x]
             if vals:
                 out[key] = round(sum(vals) / len(vals), 3)
@@ -103,7 +113,22 @@ def main():
             out["latency_p95_ms"] = lat[min(len(lat) - 1, int(0.95 * len(lat)))]
         return out
 
+    import hashlib
+    import subprocess
+    from askau.engine import PROMPT_VERSION
+
+    def _git():
+        try:
+            return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip()
+        except Exception:
+            return None
+    # Point 12 reproducibility metadata. Deterministic scores only: no LLM-judge or human score is mixed in here.
+    run_meta = {"git_commit": _git(), "prompt_version": PROMPT_VERSION, "question_file": a.file,
+                "question_file_sha256": hashlib.sha256(open(a.file, "rb").read()).hexdigest(),
+                "data_dir": a.data, "mode": "llm" if eng.llm.available else ("light" if eng.index.light else "extractive"),
+                "run_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "evaluation_type": "deterministic"}
     summary = {"name": a.name, "llm": eng.llm.model if eng.llm.available else None, "index": eng.index.meta,
+               "run_meta": run_meta,
                "overall": agg(rows),
                "answerable": agg([r for r in rows if r["expect"] == "answer"]),
                "by_group": {g: agg([r for r in rows if r["group"] == g]) for g in sorted({r["group"] for r in rows})},
@@ -115,6 +140,15 @@ def main():
     os.makedirs("eval/results", exist_ok=True)
     json.dump({"summary": summary, "rows": rows}, open(f"eval/results/{a.name}.json", "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
+    # human evaluation sheet (separate from the deterministic scores): one row per answered item to grade by hand
+    import csv
+    with open(f"eval/results/{a.name}-human-review.csv", "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["id", "question", "status", "answer", "cited", "complete(0-2)", "correct(0-2)",
+                    "claims_supported_by_cited(0-2)", "right_product_and_customer(0/1)", "notes", "grader"])
+        for q, r in zip(qs, rows):
+            w.writerow([r["id"], " / ".join(q["turns"]), r["status"], r["answer"], " ".join(r["cited"]),
+                        "", "", "", "", "", ""])
     print(json.dumps(summary, indent=1, ensure_ascii=False))
 
 

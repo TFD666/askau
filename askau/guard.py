@@ -92,6 +92,8 @@ ROUTES = [
                                r"\b(block|unblock|activate|deactivate|close|cancel)\b.{0,20}\b(my|mera|meri)\b|"
                                r"\b(my|mera|meri)\b.{0,20}\b(block|unblock|activate|band)\b|"
                                r"(book|open|break)\s+(an?\s+)?(fd|fixed deposit|rd)\s+for me|"
+                               r"\b(book|open|break|close|start|create|renew)\b.{0,15}\b(fd|fixed deposit|rd|account|loan)\b.{0,30}\bfor me\b|"
+                               r"\b(please|pls|kindly)\s+(book|open|break|close|renew)\s+(my|an?|the)\b|"
                                r"(do|make|process)\s+(a\s+)?(payment|transaction)", re.I)),
     ("account_specific", re.compile(r"\b(my|mera|meri|mere|mujhe mera)\b.{0,25}\b(balance|statement|account (balance|details|number)|"
                                     r"limit|available limit|bill|bill amount|dues|outstanding|due date|reward points|"
