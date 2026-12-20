@@ -54,21 +54,38 @@ const MOCK = `
   await r.evaluate(x => x.emit([["", true]])); await r.evaluate(x => x.stop()); await settle(p);
   ok("4 empty recognition does not submit", p.__posts.length === 0 && (await p.inputValue("#q")) === "");
 
-  // 5 partial (interim only) does not submit and is not kept
+  // 5 partial (interim only) is kept for review (browsers often end before marking it final) and not submitted
   p = await page(); await p.fill("#q", "typed before"); await p.click("#mic"); r = await rec(p);
   await r.evaluate(x => x.emit([["home loan eli", false]])); await r.evaluate(x => x.stop()); await settle(p);
-  ok("5 partial recognition does not submit", p.__posts.length === 0 && (await p.inputValue("#q")) === "typed before");
+  ok("5 partial recognition is kept for review and does not submit", p.__posts.length === 0 && (await p.inputValue("#q")) === "home loan eli");
 
-  // 6 recognition error
+  // 6 recognition error keeps what was heard, explains, and does not submit
   p = await page(); await p.click("#mic"); r = await rec(p);
   await r.evaluate(x => { x.emit([["block my card", false]]); x.onerror({ error: "network" }); x.onend(); }); await settle(p);
-  ok("6 recognition error does not submit", p.__posts.length === 0 && (await p.inputValue("#q")) === "");
+  ok("6 recognition error does not submit", p.__posts.length === 0 && (await p.inputValue("#q")) === "block my card"
+     && /stopped early/i.test(await p.textContent("#voice-note")));
 
   // 7 interrupted (user stops mid-utterance after a final segment + a partial)
   p = await page(); await p.click("#mic"); r = await rec(p);
   await r.evaluate(x => x.emit([["gold loan", true], [" interest ra", false]]));
   await p.click("#mic"); await settle(p);
-  ok("7 interrupted recognition does not submit", p.__posts.length === 0 && (await p.inputValue("#q")) === "gold loan");
+  ok("7 interrupted recognition does not submit", p.__posts.length === 0 && (await p.inputValue("#q")) === "gold loan interest ra");
+
+  // 13 regression (laptop test Dec 20): several words across results stay in the box after listening ends
+  p = await page(); await p.click("#mic"); r = await rec(p);
+  const continuous = await r.evaluate(x => x.continuous === true);
+  await r.evaluate(x => { x.emit([["what is", false]]); x.emit([["what is", true], [" the fd rate", false]]);
+                          x.emit([["what is", true], [" the fd rate for seniors", false]]); x.stop(); });
+  await settle(p);
+  ok("13 multi-word speech stays in the box and does not submit", continuous && p.__posts.length === 0
+     && (await p.inputValue("#q")) === "what is the fd rate for seniors");
+
+  // 14 regression (laptop test Dec 20): sending while still listening; late results/onend do not refill the box
+  p = await page(); await p.click("#mic"); r = await rec(p);
+  await r.evaluate(x => x.emit([["fd rates", false]]));
+  await p.click("button[type=submit]"); await p.waitForTimeout(300);
+  await r.evaluate(x => { x.emit([["fd rates", true]]); x.onend && x.onend(); }); await p.waitForTimeout(1500);
+  ok("14 sent voice text is not put back in the box", p.__posts.length === 1 && (await p.inputValue("#q")) === "");
 
   // 8 repeated result events do not create duplicate messages
   p = await page(); await p.click("#mic"); r = await rec(p);

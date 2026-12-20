@@ -325,29 +325,42 @@
     let rec = null;
     mic.addEventListener("click", () => {
       if (rec) { rec.stop(); return; }
-      const before = q.value;          // restored if recognition fails or produces nothing
-      let finalText = "";
-      rec = new SR(); rec.lang = lang === "en" ? "en-IN" : "hi-IN"; rec.interimResults = true; rec.maxAlternatives = 1;
+      const before = q.value;          // restored if recognition produces nothing
+      let heard = "", failed = "";
+      // continuous: a short pause does not end listening; the user presses the mic again to stop
+      rec = new SR(); rec.lang = lang === "en" ? "en-IN" : "hi-IN"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
       mic.classList.add("listening"); mic.setAttribute("aria-label", "Stop listening"); note("");
+      // once the user sends, this recognition is over: late results or onend must not refill the composer
+      const form = document.getElementById("f"), me = rec;
+      let sent = false;
+      const onSend = () => { sent = true; if (rec === me) (me.abort || me.stop).call(me); };
+      form.addEventListener("submit", onSend);
       rec.onresult = ev => {
-        let all = "", fin = "";
-        for (const r of ev.results) { all += r[0].transcript; if (r.isFinal) fin += r[0].transcript; }
-        finalText = fin.trim();
+        if (sent) return;
+        let all = "";
+        for (const r of ev.results) all += r[0].transcript;
+        heard = all.trim();
         q.value = all;                  // live preview in the composer, never submitted from here
       };
       const finish = () => { mic.classList.remove("listening"); mic.setAttribute("aria-label", "Speak your question"); rec = null; };
       rec.onend = () => {
-        finish();
-        // keep only the final transcript for review; drop partial (interim-only) text
-        q.value = finalText || before;
-        if (finalText) { note(T[lang].voiceReview || "Check the text, edit if needed, then press Send."); q.focus(); }
+        finish(); form.removeEventListener("submit", onSend);
+        if (sent) return;
+        // browsers often end before marking the last words final, so keep everything heard for the user to
+        // review and edit; nothing is sent until they press Send
+        q.value = heard || before;
+        if (failed) note(failed);
+        else if (heard) { note(T[lang].voiceReview || "Check the text, edit if needed, then press Send."); q.focus(); }
       };
       rec.onerror = ev => {
+        if (sent) return;
         const denied = ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed");
-        finalText = "";                 // an error never leaves partial text behind or sends anything
-        q.value = before;
-        note(denied ? "Microphone access was not allowed. You can keep typing your question."
-                    : "Voice input didn't work this time. You can try again or type your question.");
+        if (ev && ev.error === "no-speech" && !heard) { failed = "I didn't hear anything. Press the mic and try again, or type your question."; return; }
+        if (ev && ev.error === "aborted") return;
+        failed = denied ? "Microphone access was not allowed. You can keep typing your question."
+          : heard ? "Voice input stopped early. Check the text, edit if needed, then press Send."
+          : "Voice input didn't work this time. You can try again or type your question.";
+        note(failed);
       };
       try { rec.start(); } catch (e) { finish(); note("Voice input is unavailable right now. You can type your question."); }
     });
