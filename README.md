@@ -219,6 +219,15 @@ publishing one new page in the portal and syncing embedded 1 chunk, and the new 
 `/portal.html`, sign in as alice, create a draft and submit it, sign in as bob, approve and publish, then press
 **Sync now** on `/admin.html` and ask the widget about the new content. A rejected draft never appears.
 
+### Stale and conflicting content (Point 2)
+
+Each portal item can carry `effective_from` and `effective_to`. Expired chunks are never used in answers, and
+not-yet-effective ones are labelled as announced. The checker cannot approve a version when another item already
+publishes the same page URL for an overlapping period (the API returns the conflict, and `GET /portal/api/content/{id}`
+lists it). `GET /portal/api/governance` and the admin sync panel report expired-but-still-published items,
+not-yet-effective items and conflicting live pages. On the 3,166 imported pages it reports 0 conflicts and 0 expired.
+Detection is by page URL and dates; it does not compare the numbers inside two different pages.
+
 ## Dec 20 audit repairs
 
 All 17 open findings from the Dec 20 audits (Groups A to F) are addressed in code with regression tests

@@ -37,6 +37,7 @@ async function loadSync(){const r=await fetch("/v1/admin/sync",{headers:{Authori
  scard("Last successful sync",s.jobs.last_success); scard("Latest job",(j.trigger||"–")+": "+(j.status||"–")+(j.failed_stage?" at "+j.failed_stage:""));
  scard("Changes in latest job",j.diff_counts?Object.entries(j.diff_counts).map(([k,v])=>k+" "+v).join(", "):null);
  scard("Embeddings reused / computed",j.embeddings?j.embeddings.reused+" / "+j.embeddings.computed:null);
+ const g=s.content_governance||{}; scard("Expired but still published",g.expired_count); scard("Conflicting live pages",g.conflict_count);
  scard("Next scheduled sync",s.next_scheduled_run); scard("Versions kept",(s.versions||[]).length);
  return s;}
 document.getElementById("sync").addEventListener("click",async()=>{const r=await fetch("/v1/admin/sync",{method:"POST",headers:{Authorization:"Bearer "+document.getElementById("tok").value}});

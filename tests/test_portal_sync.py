@@ -360,3 +360,29 @@ def test_effective_dates_flow_to_chunks_and_are_validated(env):
     ch = [json.loads(l) for l in open(os.path.join(env["kb"].active_dir(), "chunks.jsonl"))]
     mine = [x for x in ch if x.get("content_id") == cid]
     assert mine and mine[0]["effective_to"] == "2025-12-31" and mine[0]["effective_from"] == "2025-01-01"
+
+
+def test_conflicting_live_page_blocked_and_stale_reported(env):
+    c, repo = env["client"], env["repo"]
+    first = publish_new(c)
+    # a second content item for the same page URL and an overlapping (open) window cannot be approved
+    d = repo.create_draft("alice", "AU Super Saver FD (copy)", "https://au.bank.in/super-saver-fd/",
+                          [{"text": "A different rate text that would contradict the live page for customers."}])
+    repo.submit("alice", d["content_id"], 1)
+    assert c.get(f"/portal/api/content/{d['content_id']}").json()["conflicts"][0]["content_id"] == first
+    with pytest.raises(PortalError, match="conflict"):
+        repo.review("bob", d["content_id"], 1, True)
+    # a dated successor that starts after the live page ends is fine
+    repo.withdraw("bob", first)
+    old = repo.create_draft("alice", "Old window", "https://www.au.bank.in/super-saver-fd",
+                            [{"text": "Offer text valid only for an earlier window for resident customers."}],
+                            effective_from="2024-01-01", effective_to="2024-12-31")
+    repo.submit("alice", old["content_id"], 1); repo.review("bob", old["content_id"], 1, True); repo.publish("bob", old["content_id"], 1)
+    new = repo.create_draft("carol", "New window", "https://www.au.bank.in/super-saver-fd",
+                            [{"text": "Offer text valid from 2025 onwards for resident customers of the bank."}],
+                            effective_from="2025-01-01")
+    repo.submit("carol", new["content_id"], 1)
+    assert repo.conflicts_for(new["content_id"], 1) == []
+    rep = c.get("/portal/api/governance").json()
+    assert rep["expired_count"] == 1 and rep["expired_still_published"][0]["content_id"] == old["content_id"]
+    assert rep["conflict_count"] == 0

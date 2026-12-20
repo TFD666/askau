@@ -352,7 +352,8 @@ def admin_sync_status(authorization: str = Header("")):
     k = get_kb()
     src_snap = portal_routes.repo().snapshot_version() if PORTAL_ENABLED else None
     act = (get_engine().index.meta.get("sync") or {}).get("snapshot_version")
-    return {"jobs": get_jobs().status(),
+    gov = portal_routes.repo().governance_report() if PORTAL_ENABLED else None
+    return {"jobs": get_jobs().status(), "content_governance": gov,
             "source_snapshot_version": src_snap, "active_snapshot_version": act,
             "index_behind_source": (src_snap is not None and (act is None or act < src_snap)), "active_version": k.active_id() or "bundled data/ (pre-sync)",
             "active_dir_meta": get_engine().index.meta.get("sync"), "versions": k.versions(),

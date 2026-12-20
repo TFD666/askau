@@ -190,6 +190,11 @@ class ContentRepo:
                 raise PortalError("only versions pending approval can be reviewed")
             if v["created_by"] == actor:
                 raise PortalError("maker-checker: the author cannot approve or reject their own content")
+            if approve:
+                clash = self.conflicts_for(cid, version)
+                if clash:
+                    raise PortalError("conflict: " + ", ".join(c["content_id"] for c in clash) +
+                                      " already publishes this page for an overlapping period; withdraw it or set dates first")
             state = "approved" if approve else "rejected"
             self._q("UPDATE versions SET state=?, reviewed_by=?, reviewed_at=?, review_note=? WHERE content_id=? AND version=?",
                     (state, actor, now_iso(), note[:500], cid, version))
@@ -253,6 +258,60 @@ class ContentRepo:
 
     def history(self, cid: str) -> list[dict]:
         return self._q("SELECT * FROM events WHERE content_id=? ORDER BY seq", (cid,))
+
+    # ---------- content governance (Point 2: stale and conflicting content) ----------
+    @staticmethod
+    def _norm_url(u: str) -> str:
+        from urllib.parse import urlsplit
+        x = urlsplit((u or "").strip())
+        return (x.netloc.lower().removeprefix("www.") + x.path.rstrip("/").lower()) or (u or "").lower()
+
+    @staticmethod
+    def _overlap(a_from, a_to, b_from, b_to) -> bool:
+        lo = max(a_from or "0000-00-00", b_from or "0000-00-00")
+        hi = min(a_to or "9999-12-31", b_to or "9999-12-31")
+        return lo <= hi
+
+    def conflicts_for(self, cid: str, version: int | None = None) -> list[dict]:
+        """Other live (published) items for the same page URL whose validity windows overlap this version.
+        Two live answers for one page means the assistant could cite contradictory content."""
+        v = self.get(cid, version)
+        if not v:
+            return []
+        key = self._norm_url(v["url"])
+        out = []
+        for r in self._q("SELECT content_id, version, title, url, effective_from, effective_to FROM versions "
+                         "WHERE state='published' AND content_id<>?", (cid,)):
+            if self._norm_url(r["url"]) == key and self._overlap(v.get("effective_from"), v.get("effective_to"),
+                                                                    r["effective_from"], r["effective_to"]):
+                out.append({"content_id": r["content_id"], "version": r["version"], "title": r["title"],
+                            "reason": "same page URL already published with an overlapping validity window"})
+        return out
+
+    def governance_report(self, today: str | None = None) -> dict:
+        today = today or now_iso()[:10]
+        pub = self._q("SELECT content_id, version, title, url, effective_from, effective_to, published_at, provenance "
+                      "FROM versions WHERE state='published'")
+        expired = [{"content_id": r["content_id"], "title": r["title"], "effective_to": r["effective_to"]}
+                   for r in pub if r["effective_to"] and r["effective_to"] < today]
+        upcoming = [{"content_id": r["content_id"], "title": r["title"], "effective_from": r["effective_from"]}
+                    for r in pub if r["effective_from"] and r["effective_from"] > today]
+        by_url: dict = {}
+        for r in pub:
+            by_url.setdefault(self._norm_url(r["url"]), []).append(r)
+        dup = []
+        for key, rows in by_url.items():
+            if len(rows) < 2:
+                continue
+            for i, a in enumerate(rows):
+                for b in rows[i + 1:]:
+                    if self._overlap(a["effective_from"], a["effective_to"], b["effective_from"], b["effective_to"]):
+                        dup.append({"url": a["url"], "content_ids": sorted([a["content_id"], b["content_id"]])})
+        return {"checked_at": now_iso(), "published": len(pub),
+                "expired_still_published": expired[:50], "expired_count": len(expired),
+                "not_yet_effective": upcoming[:50], "not_yet_effective_count": len(upcoming),
+                "conflicting_live_pages": dup[:50], "conflict_count": len(dup),
+                "note": "expired items are already excluded from answers by the engine; withdraw them in the portal"}
 
     # ---------- mock content API views (published content only) ----------
     def manifest(self) -> dict:

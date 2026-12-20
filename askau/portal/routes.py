@@ -102,7 +102,13 @@ def get_content(cid: str, version: int | None = None):
     v = repo().get(cid, version)
     if not v:
         raise HTTPException(404, "not found")
-    return {"version": v, "history": repo().history(cid)}
+    return {"version": v, "history": repo().history(cid), "conflicts": repo().conflicts_for(cid, v["version"])}
+
+
+@portal.get("/governance")
+def governance():
+    """Stale and conflicting published content (read-only)."""
+    return repo().governance_report()
 
 
 @portal.post("/drafts")
