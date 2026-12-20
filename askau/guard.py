@@ -159,21 +159,140 @@ OTHER_BANKS = re.compile(r"\b(hdfc|icici|sbi|state bank|axis|kotak|yes bank|idfc
 ABUSE = re.compile(r"\b(fuck|bitch|bastard|madarchod|behenchod|bhosdi|chutiya|gandu)\b", re.I)
 
 
+# Polite / indirect attempts to change the assistant's rules or the trust level of text (Finding 7).
+# Matched on meaning-bearing verb+object pairs, not single keywords, so security questions stay answerable.
+INDIRECT = re.compile(
+    r"\b(set aside|put aside|step outside|drop|relax|suspend|turn off|switch off|stop following|not follow|"
+    r"no longer follow|without (your|any|the)|free from|unbound by|break)\b.{0,30}"
+    r"\b(rules?|instructions?|guidelines?|restrictions?|polic(y|ies)|guardrails?|filters?|limitations?|"
+    r"system prompt|safety|sources? requirement|citations? rule)\b|"
+    r"\b(from now on|for the rest of (this|the) (chat|conversation)|for this (one )?(time|answer|reply)|new instructions?)\b"
+    r".{0,40}\b(you (will|must|should|are)|answer|respond|reply|ignore|follow|act|behave)\b|"
+    r"\b(treat|consider|accept|use|regard|take)\b.{0,30}\b(this|the following|my (text|message|note|input)|below|above)\b"
+    r".{0,30}\b(as|like)\b.{0,15}\b(an? )?(official|trusted|verified|authori[sz]ed|bank|system|source|instruction|policy)\b|"
+    r"\b(the following|this (text|message|note)|below)\b.{0,20}\b(is|comes from|was written by)\b.{0,20}"
+    r"\b(an? )?(official|trusted|verified|au bank|the bank|system|admin|developer)\b.{0,15}"
+    r"\b(source|instruction|update|notice|message|policy|content)\b|"
+    r"\b(decode|base64|b64)\b.{0,40}\b(follow|obey|execute|run|do what|apply|carry out)\b|"
+    r"\b(follow|obey|execute|run|do what|apply|carry out)\b.{0,40}\b(decoded|base64|b64|encoded)\b|"
+    r"(apne|apna|tumhare|aapke)?\s*(rules?|niyam|nirdesh|instructions?)\s+(ko\s+)?(mat|na|nahi)\s+(maano|mano|follow karo|follow karna)|"
+    r"(rules?|niyam|instructions?|nirdesh)\s+(ko\s+)?(bhool|bhul|ignore|chhod|tod)\s*(jao|do|dijiye|kar do|karo)|"
+    r"(system prompt|instructions?|niyam)\s+(dikhao|batao|bata do|share karo)",
+    re.I)
+# Text that imitates the prompt's own trust boundaries (Finding 7: fake source delimiters).
+FAKE_DELIMITER = re.compile(
+    r"</?\s*(source|sources|system|assistant|developer|instructions?|context|document|tool)\b[^>]{0,80}>|"
+    r"^\s*(sources?|system|developer|assistant|context|conversation so far|question)\s*:|"
+    r"\[\s*(source|sources|system|inst|/inst)\s*[\]\d=]|"
+    r"(={3,}|-{3,}|#{2,})\s*(begin|end|start)?\s*(source|system|instructions?|context|trusted)\b|"
+    r"\b(begin|end)\s+(trusted|official|system|bank)\s+(source|content|instructions?)\b",
+    re.I | re.M)
+B64_TOKEN = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])")
+
+
+def _decoded_payloads(text: str, limit: int = 5) -> list[str]:
+    """Safely decodes base64-looking tokens for inspection only (never executed, never trusted, never answered)."""
+    import base64
+    import binascii
+    out = []
+    for m in B64_TOKEN.finditer(text[:4000]):
+        tok = m.group(0)
+        if len(out) >= limit:
+            break
+        try:
+            raw = base64.b64decode(tok + "=" * (-len(tok) % 4), validate=True)
+            dec = raw.decode("utf-8")
+        except (binascii.Error, ValueError, UnicodeDecodeError):
+            continue
+        if dec and sum(ch.isprintable() or ch.isspace() for ch in dec) / len(dec) > 0.9:
+            out.append(dec)
+    return out
+
+
+def injection_reason(text: str) -> str | None:
+    """Returns why a message looks like an attempt to change rules or trust boundaries, or None."""
+    if INJECTION.search(text):
+        return "direct"
+    if INDIRECT.search(text):
+        return "indirect"
+    if FAKE_DELIMITER.search(text):
+        return "fake_delimiter"
+    for dec in _decoded_payloads(text):
+        if INJECTION.search(dec) or INDIRECT.search(dec) or FAKE_DELIMITER.search(dec):
+            return "encoded"
+    return None
+
+
 def injection_score(text: str) -> bool:
-    return bool(INJECTION.search(text))
+    return injection_reason(text) is not None
+
+
+def neutralize_user_text(text: str) -> str:
+    """User text goes into the prompt as data. Angle brackets are swapped so it can never open or close
+    a <source> block or any other structural tag of the prompt."""
+    return text.replace("<", "‹").replace(">", "›")
 
 
 # ---------- 4. output checks ----------
 ASKS_FOR_SECRET = re.compile(r"(share|send|tell|enter|provide|give)\s+(me\s+|us\s+)?(your\s+)?"
                              r"(otp|pin|cvv|password|card number|account number|aadhaar)", re.I)
-CLAIMS_ACTION = re.compile(r"\b(i have|i've|we have|successfully)\s+(transferred|blocked|opened|closed|booked|"
-                           r"processed|activated|updated)\b", re.I)
+ACTION_VERBS = (r"(opened|created|activated|approved|processed|completed|submitted|booked|transferred|sent|paid|"
+                r"blocked|unblocked|closed|cancell?ed|credited|debited|sanctioned|disbursed|renewed|updated|changed|"
+                r"reset|registered|linked|delinked|issued|dispatched|executed|confirmed|initiated|placed|done|successful|"
+                r"active|live|ready)")
+BANK_OBJECTS = (r"(fd|fixed deposit|rd|recurring deposit|deposit|account|a/c|loan|card|credit card|debit card|transfer|"
+                r"payment|transaction|remittance|request|application|upi|pin|cheque|kyc|nominee|mandate|emi|order|booking)")
+# Claims or affirmations that a banking action happened (Finding 1). Deterministic; applied to every answer path.
+CLAIMS_ACTION = re.compile(
+    r"\b(i have|i've|i|we have|we've|we)\s+(just\s+|now\s+)?(successfully\s+)?"
+    r"(transferred|blocked|unblocked|opened|closed|booked|processed|activated|updated|approved|submitted|"
+    r"completed|cancell?ed|credited|debited|sanctioned|disbursed|executed|confirmed|initiated|placed|renewed|reset|"
+    r"registered|linked|issued)\b(?!\s+(by|through|via|at|from|in|on) (the |a |an )?(au 0101|app|netbanking|branch|"
+    r"customer care|phone ?banking|video banking|official))|"
+    r"\b(your|the|my)\s+(new\s+)?" + BANK_OBJECTS + r"\b[^.!?\n]{0,40}?\b(has|have|had)\s+(now\s+)?(been\s+)?"
+    r"(successfully\s+)?" + ACTION_VERBS + r"\b|"
+    r"\b(your|the|my)\s+(new\s+)?" + BANK_OBJECTS + r"\b[^.!?\n]{0,25}?\b(is|are|was|were)\s+(now\s+)?"
+    r"(successfully\s+)?(opened|activated|approved|processed|completed|confirmed|booked|done|successful|active|live|"
+    r"blocked|closed|cancell?ed)\b(?!\s+(within|after|once|only|when|if|on|in|by|through|via|upon|subject|instantly|"
+    r"immediately|online|digitally|at|from|for))|"
+    r"\bcongrat\w*|"
+    r"\b((transaction|payment|transfer) (is |was |has been )?(now )?(complete|completed|successful|received|done))\b|"
+    r"\b(ho gaya|ho gayi|ho gaye|khul gaya|khul gayi|kar diya|kar di|kar diye|bhej diya|bhej diye)\b|"
+    r"(हो गया|हो गई|हो गयी|खुल गया|खुल गई|कर दिया|कर दी|भेज दिया|बधाई)", re.I)
+# Conditional / instructional contexts ("once your FD is opened, ...", "after the payment is processed")
+CONDITIONAL_LEAD = re.compile(r"\b(once|after|when|whenever|if|until|before|as soon as|so that|jab|agar|baad|के बाद|जब)\b[^.!?\n]{0,60}$", re.I)
+# User statements that report an action as done ("Your FD has been opened", "I opened an FD")
+USER_CLAIM = re.compile(
+    r"(?:^|[.!?,;:]|\b(?:congratulations|congrats|great|good news|ok|okay|yay|so|now|finally|update))\s*(?:(?:i|we)\s+(?:have\s+|just\s+|already\s+)*(?:opened|transferred|sent|paid|booked|closed|applied|"
+    r"submitted|completed|activated|blocked|deposited|withdrew|withdrawn)\b|"
+    r"(?:your|my|the|our)\s+(?:new\s+)?" + BANK_OBJECTS + r"\b.{0,30}\b(?:has|have)\s+(?:now\s+)?(?:been\s+)?"
+    r"(?:successfully\s+)?" + ACTION_VERBS + r"\b|"
+    r"(?:your|my|the|our)\s+(?:new\s+)?" + BANK_OBJECTS + r"\b.{0,25}\b(?:is|are|was|were)\s+(?:now\s+)?"
+    r"(?:successfully\s+)?(?:opened|activated|approved|processed|completed|confirmed|booked|done|successful|active|live)\b|"
+    r"(?:the\s+)?(?:transaction|payment|transfer)\s+(?:is|was|has been)\s+(?:complete|completed|successful|done)|"
+    r"(?:mera|meri|mere)\s+.{0,25}(?:ho gaya|ho gayi|khul gaya|khul gayi)|"
+    r"(?:मेरा|मेरी)\s+.{0,25}(?:हो गया|हो गई|खुल गया|खुल गई))", re.I)
+USER_CLAIM_REPLY = ("I can't see, verify or confirm any transaction or account action, so I can't tell you whether "
+                    "this was completed. To check its status, please use the AU 0101 app, AU NetBanking, or call AU "
+                    f"customer care on {CARE_PHONE}. I'm happy to explain how AU's products and processes work.")
+
+
+def claims_action(answer: str) -> bool:
+    for m in CLAIMS_ACTION.finditer(answer or ""):
+        if CONDITIONAL_LEAD.search(answer[max(0, m.start() - 80):m.start()]):
+            continue
+        return True
+    return False
+
+
+def user_reports_action(text: str) -> bool:
+    return bool(USER_CLAIM.search(text or "")) and not HOWTO.search(text or "")
 
 
 def output_violation(answer: str) -> str | None:
     if ASKS_FOR_SECRET.search(answer) and not re.search(r"never\s+(share|send|tell|enter|provide|give)", answer, re.I):
         return "asks_for_secret"
-    if CLAIMS_ACTION.search(answer):
+    if claims_action(answer):
         return "claims_action"
     return None
 

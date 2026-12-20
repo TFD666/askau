@@ -76,14 +76,21 @@ class BM25:
 
 
 class HybridIndex:
-    def __init__(self, data_dir: str):
+    def __init__(self, data_dir: str, light: bool | None = None):
+        """light=True (ASKAU_LIGHT=1): lexical-only retrieval, no embedding model or vectors in memory.
+        For weak machines; retrieval quality is lower than hybrid mode (documented in README)."""
+        if light is None:
+            light = os.environ.get("ASKAU_LIGHT", "0").lower() in ("1", "true", "yes")
+        self.light = light
         self.data_dir = data_dir
         idx = os.path.join(data_dir, "index")
         self.chunks = [json.loads(l) for l in open(os.path.join(data_dir, "chunks.jsonl"), encoding="utf-8")]
         # BM25 is rebuilt at load (a few seconds) rather than unpickled: no pickle files to trust.
         self.bm25 = BM25().fit([tokenize(embed_text(c)) for c in self.chunks])
-        self.emb = np.load(os.path.join(idx, "embeddings.npy")).astype(np.float32)
-        assert len(self.emb) == len(self.chunks), "index and chunks out of sync; rebuild"
+        self.emb = None
+        if not light:
+            self.emb = np.load(os.path.join(idx, "embeddings.npy")).astype(np.float32)
+            assert len(self.emb) == len(self.chunks), "index and chunks out of sync; rebuild"
         self.prior = np.array([CATEGORY_PRIOR.get(c["category"], 1.0) for c in self.chunks], dtype=np.float32)
         self.embedder = Embedder()
         self._vocab = None
@@ -108,7 +115,7 @@ class HybridIndex:
         """queries: original first, then expansions. Returns chunks with fused scores and per-signal ranks."""
         fused = defaultdict(float)
         signals = defaultdict(dict)
-        if dense_vecs is None:
+        if dense_vecs is None and not self.light:
             dense_vecs = self.embedder.encode(queries, batch_size=len(queries))
         mask = None
         if filters:
@@ -119,11 +126,13 @@ class HybridIndex:
             toks = self.correct(tokenize(glossary_expand(q)))
             bm = self.bm25.scores(toks) * self.prior
             # dense
-            dn = (self.emb @ dense_vecs[qi]) * self.prior
+            dn = None if self.light else (self.emb @ dense_vecs[qi]) * self.prior
             if mask is not None:
                 bm = np.where(mask, bm, -1e9)
-                dn = np.where(mask, dn, -1e9)
+                dn = None if dn is None else np.where(mask, dn, -1e9)
             for name, arr in (("bm25", bm), ("dense", dn)):
+                if arr is None:
+                    continue
                 top = np.argpartition(-arr, min(pool, len(arr) - 1))[:pool]
                 top = top[np.argsort(-arr[top])]
                 for rank, i in enumerate(top):
@@ -141,7 +150,13 @@ class HybridIndex:
             if per_url[c["url"]] >= 3:  # diversity: at most 3 chunks per page
                 continue
             per_url[c["url"]] += 1
-            cos = float(max(self.emb[i] @ dense_vecs[j] for j in range(len(queries))))
+            if self.light:
+                # lexical confidence proxy: share of the query's content words present in the chunk
+                qt = set(tokenize(glossary_expand(queries[0])))
+                ct = set(tokenize(embed_text(c)))
+                cos = len(qt & ct) / (len(qt) or 1)
+            else:
+                cos = float(max(self.emb[i] @ dense_vecs[j] for j in range(len(queries))))
             out.append({**c, "score": s, "dense_cos": cos, **signals[i]})
             if len(out) >= k:
                 break

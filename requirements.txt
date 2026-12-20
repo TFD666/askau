@@ -1,4 +1,6 @@
-# Runtime (Python 3.10-3.13). CPU only; no GPU needed.
+# Runtime: Python 3.11, 3.12 or 3.13 (numpy 2.5 needs >= 3.11; 3.10 does not install).
+# Verified Dec 20 2026: fresh venv on Python 3.13.18 (Linux) installs all pins incl. torch 2.16.0; tests pass.
+# CPU only; no GPU needed.
 fastapi==0.168.3
 uvicorn[standard]==0.58.0
 pydantic==2.14.4
@@ -11,3 +13,5 @@ transformers==5.27.1
 # Ingest only (rebuilding the index from a fresh crawl)
 selectolax==1.0.2
 pdfplumber==0.11.11
+# Optional: Postgres session store (ASKAU_DATABASE_URL). Light mode uses SQLite and needs nothing extra.
+# psycopg[binary]==3.3.10

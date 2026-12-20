@@ -1,0 +1,174 @@
+"""Deterministic question understanding shared by the answer path (Groups A and B, Point 11 core):
+
+* product / customer-segment detection, used to keep follow-ups on topic and to drop sources for other products
+* temporal intent (current vs future / prediction), so future questions are never answered with a dated number
+* personal-advice requests, which get an explicit advice boundary
+* common typo normalisation, so misspelt questions are not refused
+
+Everything here is a pure function of text: no model calls, fully unit-testable.
+"""
+from __future__ import annotations
+
+import re
+
+# product key -> pattern over question text (EN, Hinglish, Hindi)
+PRODUCTS: dict[str, re.Pattern] = {k: re.compile(v, re.I) for k, v in {
+    "fd": r"\b(fd|fds|fixed deposits?|term deposits?|tax saver deposit|green deposit|nre|nro|fcnr\s*\(?b?\)?)\b|एफडी|सावधि",
+    "rd": r"\b(rd|recurring deposits?)\b|आरडी",
+    "savings": r"\b(savings?|saving account|bachat)\b|बचत",
+    "current": r"\b(current account|chalu khata)\b|चालू खाता",
+    "home_loan": r"\b(home|housing|house|ghar)\s*(loan|lone|lon|finance)\b|होम लोन|गृह ऋण",
+    "gold_loan": r"\b(gold|sona)\s*(loan|lone|lon)\b|गोल्ड लोन",
+    "vehicle_loan": r"\b(car|vehicle|bike|two[- ]wheeler|tractor|commercial vehicle)\s*(loan|lone|lon|finance)\b",
+    "personal_loan": r"\bpersonal\s*(loan|lone|lon)\b",
+    "business_loan": r"\bbusiness\s*(loan|lone|lon)s?\b|\b(msme|working capital|loan against property)\b",
+    "equipment_loan": r"\bconstruction equipment\b|\bequipment\s*(loan|finance)\b",
+    "credit_card": r"\bcredit\s*cards?\b|क्रेडिट कार्ड",
+    "debit_card": r"\bdebit\s*cards?\b|डेबिट कार्ड",
+    "upi": r"\bupi\b|यूपीआई",
+    "insurance": r"\b(insurance|bima|policy premium)\b|बीमा",
+    "nps": r"\b(nps|national pension|pension)\b",
+    "locker": r"\b(locker|lockar)s?\b|लॉकर",
+    "fastag": r"\bfastag\b",
+    "ncmc": r"\bncmc\b",
+}.items()}
+# pattern over a source's title / section / URL (stricter, page-identity level)
+SOURCE_PRODUCTS: dict[str, re.Pattern] = {k: re.compile(v, re.I) for k, v in {
+    "fd": r"fixed[- ]deposit|\bfd\b|term[- ]deposit|tax[- ]saver|green[- ]deposit|\bnre\b|\bnro\b|fcnr",
+    "rd": r"recurring[- ]deposit|\brd\b",
+    "savings": r"savings?[- ]account|savings",
+    "current": r"current[- ]account",
+    "home_loan": r"home[- ]loan|housing|home[- ]improvement|home[- ]purchase|home[- ]construction|affordable",
+    "gold_loan": r"gold[- ]loan",
+    "vehicle_loan": r"(car|vehicle|wheeler|tractor)[- ]loan",
+    "personal_loan": r"personal[- ]loan",
+    "business_loan": r"business[- ]loan|msme|working[- ]capital|loan[- ]against[- ]property",
+    "equipment_loan": r"construction[- ]equipment|equipment[- ]loan",
+    "credit_card": r"credit[- ]cards?",
+    "debit_card": r"debit[- ]cards?",
+    "upi": r"\bupi\b|bhim",
+    "insurance": r"insurance",
+    "nps": r"\bnps\b|national[- ]pension",
+    "locker": r"locker",
+    "fastag": r"fastag",
+    "ncmc": r"ncmc",
+}.items()}
+# customer segments that a source must not be applied to unless the user asked for them
+SEGMENTS = {
+    "nri": (re.compile(r"\b(nri|nris|nre|nro|fcnr|non[- ]resident|overseas|abroad|videsh)\b|एनआरआई|प्रवासी", re.I),
+            re.compile(r"\bnri\b|\bnre\b|\bnro\b|fcnr|non[- ]resident", re.I)),
+}
+# products that only make sense together (an FD question may use NRE/FCNR pages only if NRI was asked: see SEGMENTS)
+RELATED = {"fd": {"rd"}, "rd": {"fd"}, "savings": {"current"}, "current": {"savings"}}
+
+
+def products_in(text: str) -> set[str]:
+    return {k for k, rx in PRODUCTS.items() if rx.search(text or "")}
+
+
+def source_products(src: dict) -> set[str]:
+    ident = " ".join([src.get("title", ""), src.get("section", ""), src.get("url", "")])
+    return {k for k, rx in SOURCE_PRODUCTS.items() if rx.search(ident)}
+
+
+def segments_in(text: str) -> set[str]:
+    return {k for k, (q, _s) in SEGMENTS.items() if q.search(text or "")}
+
+
+def source_segments(src: dict) -> set[str]:
+    ident = " ".join([src.get("title", ""), src.get("section", ""), src.get("url", "")])
+    return {k for k, (_q, s) in SEGMENTS.items() if s.search(ident)}
+
+
+def applicable(src: dict, want_products: set[str], want_segments: set[str]) -> bool:
+    """A source applies if it is about one of the requested products (or names no product at all), and it is
+    not specific to a customer segment the user did not ask about."""
+    sp = source_products(src)
+    if want_products and sp:
+        allowed = set(want_products)
+        for p in want_products:
+            allowed |= RELATED.get(p, set())
+        if not (sp & allowed):
+            return False
+    ss = source_segments(src)
+    if ss - want_segments:
+        return False
+    return True
+
+
+def topic_from_history(history: list[dict]) -> tuple[set[str], set[str]]:
+    """Product and segment of the most recent user turn that named one (Group B: follow-up anchoring)."""
+    for h in reversed(history or []):
+        if h.get("role") != "user":
+            continue
+        p = products_in(h.get("content", ""))
+        if p:
+            return p, segments_in(h.get("content", ""))
+    return set(), set()
+
+
+# ---------- temporal intent (Point 11 core, Group A finding 2) ----------
+FUTURE = re.compile(
+    r"\b(next|coming|upcoming|following)\s+(year|month|week|quarter|fy|financial year|budget|policy|meeting)\b|"
+    r"\b(will|would|going to|gonna|expected to|likely to|predicted to)\b.{0,40}\b(be|go|rise|fall|increase|decrease|"
+    r"change|cut|hike|drop|come down|go up|reduce|revise)\b|"
+    r"\b(forecast|predict|prediction|projection|outlook|in future|in the future)\b|"
+    r"\bin\s+20(2[7-9]|[3-9]\d)\b|"
+    r"\b(agle|agla|aane wale|aane wala|aage)\s+(saal|mahine|mahina|hafte|varsh)\b|"
+    r"\b(badhegi|badhega|badhenge|ghategi|ghatega|ghatenge|kam hogi|kam hoga|kam honge)\b|"
+    r"अगले\s+(साल|महीने|वर्ष)|बढ़ेगी|बढ़ेंगी|घटेगी|घटेंगी|भविष्य", re.I)
+VALUE_ASK = re.compile(r"\b(rate|rates|interest|repo|charges?|fees?|byaj|dar)\b|ब्याज|दर|शुल्क", re.I)
+
+
+def temporal_intent(text: str) -> str:
+    """'future' for forecasts or future values, else 'current'. Historical/date-specific handling is answered
+    from dated sources by the model under the dating rule in the system prompt."""
+    return "future" if FUTURE.search(text or "") else "current"
+
+
+def asks_future_value(text: str) -> bool:
+    return temporal_intent(text) == "future" and bool(VALUE_ASK.search(text or ""))
+
+
+FUTURE_REPLY = {
+    "en": ("I can't predict future rates or charges, and AU's website doesn't publish forecasts. AU publishes "
+           "its rates when they change, so please check the current rates page linked below when you need them."),
+    "hi": ("मैं भविष्य की ब्याज दरों या शुल्कों का अनुमान नहीं लगा सकता, और AU की वेबसाइट पर ऐसे अनुमान नहीं दिए जाते। "
+           "ज़रूरत होने पर नीचे दिए गए मौजूदा दरों वाले पेज को देखें।"),
+    "hinglish": ("Main future rates ya charges ka andaza nahi laga sakta, aur AU ki website par aise forecasts nahi "
+                 "hote. Zaroorat ho to neeche diye current rates page ko dekhein."),
+}
+RATES_LINKS = [("Interest rates | AU Small Finance Bank", "https://www.au.bank.in/interest-rates")]
+
+# ---------- personal-advice boundary (Group A finding 17) ----------
+ADVICE = re.compile(
+    r"\b(which|what)\s+(\w+\s+){0,3}(investment|product|scheme|plan|option|account|card|loan|fd|deposit|policy)s?\s+"
+    r"(should|shall|must|do you recommend|would you recommend|is best for)\b|"
+    r"\bshould\s+i\s+(invest|choose|pick|buy|take|go for|open|apply|select|put)\b|"
+    r"\b(best|right|ideal|suitable)\s+(\w+\s+){0,2}(investment|product|scheme|plan|option|account|card|loan)\s+for\s+me\b|"
+    r"\b(recommend|suggest|advise)\s+(me\s+)?(a|an|the|which|some)?\s*(\w+\s+){0,2}(investment|product|scheme|plan|option|account|card|loan|fd)\b|"
+    r"\b(kaunsa|kaun sa|konsa|kon sa)\b.{0,40}\b(lena|lu|loon|chunu|choose)\b.{0,15}\b(chahiye|karu|karoon)\b|"
+    r"कौन\s*सा.{0,40}(लेना|चुनना)\s*चाहिए", re.I)
+
+
+def wants_advice(text: str) -> bool:
+    return bool(ADVICE.search(text or ""))
+
+
+ADVICE_NOTE = {
+    "en": "I can't give personal financial advice. Here is what AU's website says about the options, so you can compare:",
+    "hi": "मैं व्यक्तिगत वित्तीय सलाह नहीं दे सकता। तुलना के लिए AU की वेबसाइट पर दिए विकल्प ये हैं:",
+    "hinglish": "Main personal financial advice nahi de sakta. Compare karne ke liye AU ki website par diye options yeh hain:",
+}
+
+# ---------- typo normalisation (Group A finding 9) ----------
+TYPOS = {"lone": "loan", "lones": "loans", "laon": "loan", "intrest": "interest", "intrst": "interest",
+         "interst": "interest", "senoir": "senior", "sinior": "senior", "citizn": "citizen", "citzen": "citizen",
+         "acount": "account", "accout": "account", "balence": "balance", "minimun": "minimum", "depost": "deposit",
+         "deposite": "deposit", "crdit": "credit", "credt": "credit", "anual": "annual", "eligiblity": "eligibility",
+         "elegibility": "eligibility", "documnets": "documents", "documets": "documents", "chrges": "charges"}
+_TYPO_RE = re.compile(r"\b(" + "|".join(map(re.escape, TYPOS)) + r")\b", re.I)
+
+
+def normalise_typos(text: str) -> str:
+    return _TYPO_RE.sub(lambda m: TYPOS[m.group(1).lower()], text or "")

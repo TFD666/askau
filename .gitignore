@@ -7,3 +7,4 @@ logs/
 data/pdf_cache/
 data/embed_cache.npz
 eval/results/*.tmp
+state/

@@ -67,6 +67,7 @@
   <button class="round secondary" id="mic" type="button" aria-label="Speak your question" title="Speak">🎤</button>
   <button class="round" type="submit" aria-label="Send">➤</button>
 </form>
+<div class="note" id="voice-note" role="status" aria-live="polite" hidden></div>
 <div class="note" id="note">Never share OTP, PIN, CVV or passwords. AskAU only gives general information and cannot do transactions.</div>
 <script>
 (function () {
@@ -216,25 +217,50 @@
 
   document.getElementById("f").addEventListener("submit", e => { e.preventDefault(); ask(q.value); });
   langSel.addEventListener("change", () => { lang = langSel.value; greet(); });
-  document.getElementById("reset").addEventListener("click", () => { sid = null; try { sessionStorage.removeItem("askau_sid"); } catch (e) {} greet(); });
+  document.getElementById("reset").addEventListener("click", () => {
+    if (sid) fetch(API + "/v1/session/end", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: sid }) }).catch(() => {});
+    sid = null; try { sessionStorage.removeItem("askau_sid"); } catch (e) {} greet(); });
 
-  // Voice input: browser speech recognition (audio handled by the browser; nothing is stored by AskAU)
+  // Voice input (Finding 14): speech only fills the composer. Nothing is sent until the user presses Send.
+  // Audio is handled by the browser's own speech recognition; AskAU never receives or stores audio.
   const mic = document.getElementById("mic");
+  const voiceNote = document.getElementById("voice-note");
+  function note(msg) { if (voiceNote) { voiceNote.textContent = msg || ""; voiceNote.hidden = !msg; } }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { mic.disabled = true; mic.title = "Voice input is not supported in this browser"; mic.style.opacity = .4; }
+  if (!SR) { mic.disabled = true; mic.title = "Voice input is not supported in this browser. You can type your question."; mic.style.opacity = .4; }
   else {
     let rec = null;
     mic.addEventListener("click", () => {
       if (rec) { rec.stop(); return; }
-      rec = new SR(); rec.lang = lang === "en" ? "en-IN" : "hi-IN"; rec.interimResults = true; rec.maxAlternatives = 1;
-      mic.classList.add("listening"); mic.setAttribute("aria-label", "Stop listening");
+      const before = q.value;          // restored if recognition fails or produces nothing
       let finalText = "";
-      rec.onresult = ev => { let s = ""; for (const r of ev.results) { s += r[0].transcript; if (r.isFinal) finalText = s; } q.value = s; };
-      rec.onend = () => { mic.classList.remove("listening"); mic.setAttribute("aria-label", "Speak your question"); rec = null; if (finalText) ask(finalText); };
-      rec.onerror = () => { mic.classList.remove("listening"); rec = null; };
-      rec.start();
+      rec = new SR(); rec.lang = lang === "en" ? "en-IN" : "hi-IN"; rec.interimResults = true; rec.maxAlternatives = 1;
+      mic.classList.add("listening"); mic.setAttribute("aria-label", "Stop listening"); note("");
+      rec.onresult = ev => {
+        let all = "", fin = "";
+        for (const r of ev.results) { all += r[0].transcript; if (r.isFinal) fin += r[0].transcript; }
+        finalText = fin.trim();
+        q.value = all;                  // live preview in the composer, never submitted from here
+      };
+      const finish = () => { mic.classList.remove("listening"); mic.setAttribute("aria-label", "Speak your question"); rec = null; };
+      rec.onend = () => {
+        finish();
+        // keep only the final transcript for review; drop partial (interim-only) text
+        q.value = finalText || before;
+        if (finalText) { note(T[lang].voiceReview || "Check the text, edit if needed, then press Send."); q.focus(); }
+      };
+      rec.onerror = ev => {
+        const denied = ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed");
+        finalText = "";                 // an error never leaves partial text behind or sends anything
+        q.value = before;
+        note(denied ? "Microphone access was not allowed. You can keep typing your question."
+                    : "Voice input didn't work this time. You can try again or type your question.");
+      };
+      try { rec.start(); } catch (e) { finish(); note("Voice input is unavailable right now. You can type your question."); }
     });
   }
+  q.addEventListener("input", () => note(""));
   greet();
 })();
 </script>
