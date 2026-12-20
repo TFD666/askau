@@ -52,6 +52,11 @@ f.addEventListener("submit",async e=>{loadSync();e.preventDefault();cards.textCo
  card("Last crawl finished",(c.finished_at||"").replace("T"," ").slice(0,16));card("Chunks indexed",i.chunks);
  card("Duplicate chunks dropped",i.dup_chunks_dropped);card("Facts (rates/fees rows)",i.facts);card("Index built",(s.index||{}).built_at);
  card("Requests",t.requests);card("Latency p50 ms",t.latency_p50_ms);card("Latency p95 ms",t.latency_p95_ms);
+ const u=s.llm_usage||{},en=s.environment||{};
+ card("Environment",(en.env||"?")+(en.light_mode?" · light":""));card("LLM",en.llm_configured?en.llm_model:"not configured (extractive)");
+ card("LLM calls",u.llm_calls);card("Calls per LLM answer",u.llm_calls_per_llm_answer);
+ card("Est. cost (USD)",u.est_cost_usd);card("Est. cost per answer",u.est_cost_per_answer_usd);
+ card("Cached answers",(u.answers||{}).cached);
  card("Guard events",Object.values(t.guards||{}).reduce((a,b)=>a+b,0));card("👍 / 👎",((t.feedback||{}).up||0)+" / "+((t.feedback||{}).down||0));
 });
 </script>

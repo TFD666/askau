@@ -259,3 +259,20 @@ def test_static_assets_contain_no_secrets(api):
     for p in ("/widget.js", "/chat.html", "/admin.html", "/index.html"):
         r = c.get(p)
         assert r.status_code == 200 and TOKEN not in r.text
+
+
+def test_admin_status_reports_usage_and_environment_without_secrets(api, monkeypatch):
+    mod, c = api
+    from askau import usage
+    usage.reset()
+    monkeypatch.setenv("ASKAU_LLM_PRICES", "m-paid:1:2")
+    usage.record_call("m-paid", {"prompt_tokens": 1_000_000, "completion_tokens": 500_000})
+    usage.record_call("m-free", {"prompt_tokens": 10, "completion_tokens": 5})
+    c.post("/v1/chat", json={"message": "hello there"})
+    r = c.get("/v1/admin/status", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert r.status_code == 200 and TOKEN not in r.text
+    u, env = r.json()["llm_usage"], r.json()["environment"]
+    assert u["models"]["m-paid"]["est_cost_usd"] == 2.0 and u["unpriced_models"] == ["m-free"]
+    assert u["llm_calls"] == 2 and u["answers"]["extractive_or_search_only"] == 1 and u["est_cost_per_answer_usd"] == 2.0
+    assert env["env"] == "test" and env["admin_auth"] == "configured" and env["llm_configured"] is False
+    usage.reset()

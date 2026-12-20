@@ -15,6 +15,8 @@ import re
 import time
 
 import httpx
+
+from . import usage
 from concurrent.futures import ThreadPoolExecutor, wait, as_completed, FIRST_COMPLETED, TimeoutError as FuturesTimeout
 
 GEMINI_OPENAI = "https://generativelanguage.googleapis.com/v1beta/openai"
@@ -56,12 +58,21 @@ class LLM:
         def call(model: str) -> dict:
             b = dict(body, model=model)
             per_try = max(1.0, min(self.timeout, remaining()))
-            r = self.client.post(f"{self.base}/chat/completions", json=b, timeout=per_try,
-                                 headers={"Authorization": f"Bearer {self.key}"})
+            try:
+                r = self.client.post(f"{self.base}/chat/completions", json=b, timeout=per_try,
+                                     headers={"Authorization": f"Bearer {self.key}"})
+            except Exception:
+                usage.record_call(model, None, ok=False)
+                raise
             if r.status_code in (429, 500, 502, 503, 504):
+                usage.record_call(model, None, ok=False)
                 raise httpx.HTTPStatusError(f"http {r.status_code}: {r.text[:200]}", request=r.request, response=r)
+            if r.status_code >= 400:
+                usage.record_call(model, None, ok=False)
             r.raise_for_status()
-            out = parse_json(r.json()["choices"][0]["message"]["content"] or "")
+            data = r.json()
+            usage.record_call(model, data.get("usage") if isinstance(data, dict) else None)
+            out = parse_json(data["choices"][0]["message"]["content"] or "")
             self.last_model = model
             return out
 

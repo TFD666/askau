@@ -139,6 +139,16 @@ Copy `.env.example` to `.env`. Key settings: `ASKAU_ENV` (development / test / p
 production; the widget needs no entry because it runs in an iframe served by AskAU), `ASKAU_PORTAL_USERS`
 (`name:editor:token,name:approver:token`), `ASKAU_DATABASE_URL` (optional Postgres for sessions; SQLite otherwise).
 
+### Monitoring and cost (Point 10)
+
+`GET /v1/admin/status` (and the admin page) now also reports the environment (env name, light mode, LLM model or
+extractive, admin-auth state, session store) and LLM usage since the last restart: calls and failed calls per model,
+provider-reported input and output tokens, calls per LLM answer (hedged requests count both calls, because both are
+billed), cached answers, and estimated cost in total and per answer. Prices are configuration only
+(`ASKAU_LLM_PRICES=model:input_usd_per_1M:output_usd_per_1M,...`); unpriced models such as the free Gemini tier show
+cost 0 and are listed as unpriced. Counters are in memory and per worker, and no prompt or answer text is kept.
+Verified with mocked model responses only (`tests/test_usage.py`); real token numbers need an LLM-mode run.
+
 ### Rebuild from a fresh crawl
 ```bash
 python crawler/crawl.py --out snapshot            # ~2 h at 1 req/s; resumable
@@ -274,6 +284,7 @@ askau/retrieval/          BM25 + dense hybrid index, glossary, typo correction
 askau/guard.py            input/output guards and routing
 askau/engine.py           answer pipeline and verifier
 askau/llm.py              OpenAI-compatible model gateway
+askau/usage.py            LLM call, token and cost counters for admin status
 askau/intent.py           product/segment, temporal, advice and typo handling (deterministic)
 askau/store.py            session store (SQLite or Postgres)
 askau/config.py           environment config: CORS, admin secret, light mode

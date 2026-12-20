@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config
+from . import config, usage
 from .engine import Engine
 from .guard import scan_sensitive
 from .portal import routes as portal_routes
@@ -258,6 +258,7 @@ def chat(body: ChatIn, request: Request):
         except StoreUnavailable:
             log.warning("could not store chat turn")
     metrics["requests"] += 1
+    usage.record_answer(res.get("mode") or "", bool(res.get("cached")))
     metrics["by_status"][res.get("status", "?")] += 1
     if res.get("guard"):
         metrics["guards"][res["guard"]] += 1
@@ -320,7 +321,20 @@ def admin_status(authorization: str = Header("")):
             "index": get_engine().index.meta,
             "traffic": {"requests": metrics["requests"], "by_status": metrics["by_status"],
                         "guards": metrics["guards"], "feedback": metrics["feedback"],
-                        "latency_p50_ms": p(0.5), "latency_p95_ms": p(0.95)}}
+                        "latency_p50_ms": p(0.5), "latency_p95_ms": p(0.95)},
+            "llm_usage": usage.snapshot(),
+            "environment": {"env": config.ENV, "light_mode": config.LIGHT,
+                            "llm_configured": get_engine().llm.available if hasattr(get_engine(), "llm") else None,
+                            "llm_model": getattr(getattr(get_engine(), "llm", None), "model", None),
+                            "admin_auth": config.admin_status(), "store": _store_kind(),
+                            "portal_enabled": PORTAL_ENABLED}}
+
+
+def _store_kind():
+    try:
+        return get_store().kind
+    except Exception:
+        return "unavailable"
 
 
 @app.post("/v1/admin/sync")
