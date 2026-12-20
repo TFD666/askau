@@ -297,7 +297,7 @@
       const r = await fetch(API + "/v1/chat", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text, session_id: sid, session_token: stok, site_id: SITE || null,
                                request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, "") }) });
-      const res = r.ok ? await r.json() : { status: "refused", answer: r.status === 429 ? "Too many requests. Please wait a minute." : "Sorry, something went wrong." };
+      const res = r.ok ? await r.json() : { status: "refused", answer: r.status === 429 ? "Too many requests. Please wait a minute." : r.status === 503 ? "AskAU is busy right now. Please try again in a moment." : "Sorry, something went wrong." };
       if (res.session_id) {
         if (res.session_token) stok = res.session_token;   // a new session was issued (first message, expiry or invalid)
         sid = res.session_id; try { sessionStorage.setItem("askau_sid", sid); if (stok) sessionStorage.setItem("askau_stok", stok); } catch (e) {}
