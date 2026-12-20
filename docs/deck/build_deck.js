@@ -47,7 +47,8 @@ const HEX = THEME.colors;
   const box = (s, name, x, y, w, h, fill, opts = {}) => s.addShape(pres.shapes.ROUNDED_RECTANGLE,
     { x, y, w, h, fill: { color: fill }, line: { color: fill }, rectRadius: 0.12, objectName: name, ...opts });
   const txt = (s, name, text, x, y, w, h, o = {}) => s.addText(text, { x, y, w, h, isTextBox: true, objectName: name, margin: 0, fontSize: 15, color: C.text1, valign: "top", ...o });
-  const pct = (v) => (v == null ? "–" : `${Math.round(v * 100)}%`);
+  // one decimal, so measured values are shown as measured (e.g. 92.5%, not 93%); whole numbers stay whole
+  const pct = (v) => (v == null ? "–" : `${(Math.round(v * 1000) / 10).toFixed(1).replace(/\.0$/, "")}%`);
 
   // 1. Title
   sec("Intro");

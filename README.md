@@ -12,6 +12,10 @@ the bank's official channels.
 <!-- RESULTS:START -->
 ## Results (frozen snapshot of au.bank.in, Dec 18 2026)
 
+> **These are pre-repair figures** (commit 98f1537, Dec 18). The Dec 20 audit repairs below change answer
+> behaviour; the final benchmark will be re-run after all repairs and replace this table. Sources and denominators
+> for every number: [docs/NUMBERS.md](docs/NUMBERS.md).
+
 **Corpus:** 3,371 pages + 279 rate/charges PDFs → 19,108 chunks, 2,747 rate/fee rows; 4,550 duplicate/boilerplate chunks removed.
 
 | Metric | Main set | Holdout v1 | Holdout v2 |
@@ -106,9 +110,34 @@ Linux/macOS: `./run.sh`. Docker: `docker compose up --build`.
 
 The built index (`data/`: 19,108 chunks, bge-m3 vectors, facts table) ships in the repo, so no crawl is needed.
 
-Then open **http://localhost:8000** (demo page with the widget), **/docs** (API), **/admin.html** (status).
+Then open **http://localhost:8000** (demo page with the widget), **/docs** (API), **/admin.html** (sync and
+status) and **/portal.html** (simulated bank content portal).
 
-Needs Python 3.10–3.13 and about 3 GB of free RAM. The embedding model (2.2 GB) downloads once on first start.
+Needs **Python 3.11, 3.12 or 3.13** (numpy 2.5 does not install on 3.10).
+
+### Machine requirements (measured Dec 20 2026, Linux, 4 CPU, Python 3.13)
+
+| | Full mode (default) | Light mode (`ASKAU_LIGHT=1`) |
+|---|---|---|
+| Retrieval | hybrid BM25 + bge-m3 vectors | BM25 keyword only (lower quality, no vectors) |
+| Server start, model already downloaded | 9–10 s to healthy | 3 s |
+| RAM at idle (RSS) | 1.44 GB | 0.32 GB |
+| RAM peak during a content sync | 3.0 GB (about 2.7 GB afterwards) | about 0.4 GB |
+| One-time model download | about 4.3 GB on disk here (sentence-transformers 6.3 fetched both weight formats of bge-m3, 2.27 GB each) | none |
+| Python packages | 6.0 GB on Linux from PyPI (torch pulls CUDA libraries); much smaller with the CPU-only torch wheel used by the Dockerfile | same install |
+| Repository incl. bundled index | 65 MB | 65 MB |
+| Runtime state (`state/`) | about 140 MB after the first sync (portal DB 38 MB, one index version 103 MB; 3 previous versions kept) | smaller (no vectors) |
+
+The first start's model download time depends on your connection and was not measured. **On an 8 GB laptop, use
+light mode if other apps are open**: full mode plus a sync can briefly need about 3 GB. Light mode keeps all safety
+guards, citations and the portal; only retrieval quality drops.
+
+### Configuration and security
+
+Copy `.env.example` to `.env`. Key settings: `ASKAU_ENV` (development / test / production), `ASKAU_ADMIN_TOKEN`
+(admin endpoints are disabled until it is set; never logged), `ASKAU_CORS_ORIGINS` (explicit list; `*` is refused in
+production; the widget needs no entry because it runs in an iframe served by AskAU), `ASKAU_PORTAL_USERS`
+(`name:editor:token,name:approver:token`), `ASKAU_DATABASE_URL` (optional Postgres for sessions; SQLite otherwise).
 
 ### Rebuild from a fresh crawl
 ```bash
@@ -118,6 +147,60 @@ python -m askau.ingest.build --snapshot snapshot --out data
 python -m askau.retrieval.index build --data data # embeddings are cached; only new/changed chunks are embedded
 ```
 
+## Simulated bank portal and content sync (Point 1)
+
+The bank owns its content; AskAU only consumes published content. For the demo, a **simulated bank content
+portal** stands in for the bank's governance system and a **mock content API** stands in for a future authorised
+AU Bank content API (no real AU endpoints, schemas or credentials are assumed).
+
+* **Bootstrap snapshot.** On first start the Dec 18 crawl (3,166 pages after dedup) is imported as published
+  content labelled *bootstrap: demonstration snapshot, not bank-approved*. No approval records are invented.
+* **Maker-checker.** An editor creates or edits a draft, validation runs on submit (empty text, script content,
+  credential-like values, AI-instruction text), a different approver approves or rejects, then publishes. Changes
+  are new versions; withdrawal and restoration are explicit publication events. Drafts and rejected content are
+  never served by the API.
+* **Mock content API** (`/mock-bank-api/v1`): `manifest` (complete inventory with versions, hashes and explicit
+  withdrawals), paginated `content`, and `content/{id}`. Published content only.
+* **Sync pipeline** (`askau/sync.py`): fetch manifest and all pages → check completeness, snapshot consistency and
+  hashes → diff (new / changed / unchanged / withdrawn; absence is never treated as deletion) → chunk with the
+  existing chunker → embed only new text (vectors of unchanged text are reused) → build BM25 → verify (vector
+  sanity, coverage, new content retrievable) → write a new index version → atomically activate it. Any failure
+  leaves the previous last-known-good version active.
+* **One job manager** runs every sync: the daily schedule (`ASKAU_SYNC_INTERVAL_H`, default 24), the admin
+  **Sync now** button (`POST /v1/admin/sync`), and restorations done in the portal.
+
+Measured on the real corpus: a full first sync of 3,166 pages took 5 s and reused all 19,108 existing vectors;
+publishing one new page in the portal and syncing embedded 1 chunk, and the new content was answerable straight after.
+
+**Demo:** set `ASKAU_PORTAL_USERS=alice:editor:<token>,bob:approver:<token>` and `ASKAU_ADMIN_TOKEN`, open
+`/portal.html`, sign in as alice, create a draft and submit it, sign in as bob, approve and publish, then press
+**Sync now** on `/admin.html` and ask the widget about the new content. A rejected draft never appears.
+
+## Dec 20 audit repairs
+
+All 17 open findings from the Dec 20 audits (Groups A to F) are addressed in code with regression tests
+(`pytest -q tests`, 118 tests). **Verified with a stub LLM and fake index only, plus extractive mode on the real
+index; LLM-mode behaviour still needs a run with a real key.** Summary:
+
+| Group | Finding | What changed |
+|---|---|---|
+| C | 1 Transaction claims | Deterministic output check for completion claims and congratulations (EN/Hinglish/Hindi) on every answer path; user statements like "Your FD has been opened" are acknowledged as theirs and never affirmed. |
+| C | 5 Sensitive echo | Validation errors return field names and error types only, never submitted values. |
+| C | 6 Admin token in log | Startup logs only whether a token is configured; admin endpoints are disabled without one. |
+| C | 7 Injection gaps | Polite/indirect phrasing, fake source delimiters and base64-encoded instructions (decoded for inspection only) are detected; user text is wrapped and its angle brackets neutralised so it cannot open a source block. Security questions stay answerable. |
+| C | 10 CORS | Explicit per-environment allowlist plus a registered-origins file; wildcard refused in production. |
+| B | 4 Follow-up drift | Follow-ups are anchored to the conversation's product ("What about senior citizens?" during FD talk stays on FDs). |
+| B | 13 Session bearer, lazy expiry | Server stores only a SHA-256 of the session token, binds it to the client, enforces idle and absolute expiry on every read, sweeps every minute, and the new-chat button ends the session. SQLite by default, Postgres optional. |
+| A | 2 Abstention | Future and prediction questions about rates or charges get a fixed "can't predict" reply with a link, never a dated number. Model "not found" replies use fixed wording. |
+| A | 3, 15 Applicability and citation noise | Sources for other products or for NRI-only variants are dropped before the model sees them; only sources cited in the text are shown. |
+| A | 9 False refusals | Common typos normalised ("gold lone"); the confidence gate relaxes slightly when keyword and vector search agree on the top page. |
+| A | 16 Uncited contact | Not-found replies link the Contact us page instead of an uncited phone number. |
+| A | 17 Advice boundary | "Which should I choose" questions start with an explicit no-personal-advice line. |
+| A | 18 Shallow numeric check | Each number must appear in a source cited by the same sentence. |
+| D | 14 Voice auto-send | Speech only fills the input; the user edits and presses Send. Errors, partial or empty results never send. |
+| E | 11 Python version | Requirements and run scripts say 3.11–3.13; 3.13 with torch 2.16 verified. |
+| F | 12 Deck 93% | Corrected to the measured 92.5%; see docs/NUMBERS.md for every number's source. |
+
 ## API
 
 `POST /v1/chat` `{"message": "FD rates for senior citizens?", "session_id": null}` →
@@ -126,7 +209,9 @@ python -m askau.retrieval.index build --data data # embeddings are cached; only 
  "answer": "… [1]", "sources": [{"n": 1, "title": "…", "url": "https://www.au.bank.in/…", "section": "…", "snippet": "…", "fetched_at": "…"}],
  "follow_ups": ["…"], "query_lang": "en | hi | hinglish", "latency_ms": 1234}
 ```
-Also `POST /v1/feedback`, `GET /v1/health`, `GET /v1/admin/status` (bearer token).
+Also `POST /v1/feedback`, `POST /v1/session/end`, `GET /v1/health`, `GET /v1/admin/status`,
+`GET|POST /v1/admin/sync` (admin bearer token), the portal API under `/portal/api` and the mock content API under
+`/mock-bank-api/v1`. Validation errors look like `{"error": "invalid_request", "detail": [{"field": "message", "error": "too_long"}]}`.
 
 ## Benchmark
 
@@ -144,8 +229,7 @@ answer quality yet; holdout v1 is no longer unseen after its gaps were fixed; fr
 search-only fallbacks; the hidden finale set will differ.
 
 ## Roadmap (designed, not in this prototype)
-Admin approval workflow for changed rates and fees · scheduled 24 h re-crawl with change alerts · conflict detection
-between page and PDF values · passage-level gold labels · voice output · comparison tables ·
+Conflict detection between page and PDF values and effective-date validity checks (Point 2) · passage-level gold labels · voice output · comparison tables ·
 npm package · AWS deployment (ECS Fargate or EC2 + OpenSearch + Bedrock India region, autoscaling, WAF, CloudWatch) ·
 human evaluation with inter-rater agreement · Redis cache and queue for traffic spikes.
 
@@ -157,8 +241,13 @@ askau/retrieval/          BM25 + dense hybrid index, glossary, typo correction
 askau/guard.py            input/output guards and routing
 askau/engine.py           answer pipeline and verifier
 askau/llm.py              OpenAI-compatible model gateway
+askau/intent.py           product/segment, temporal, advice and typo handling (deterministic)
+askau/store.py            session store (SQLite or Postgres)
+askau/config.py           environment config: CORS, admin secret, light mode
+askau/portal/             simulated bank portal + mock content API (demo)
+askau/sync.py             content sync pipeline, index versions, job manager, daily scheduler
 askau/api.py              FastAPI app
-web/                      widget.js, chat.html, demo page, admin page
+web/                      widget.js, chat.html, demo page, admin page, portal page
 eval/                     benchmark questions, runner, results
 data/                     chunks, facts and vector index built from the snapshot
 ```
