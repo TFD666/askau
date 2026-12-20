@@ -208,7 +208,7 @@ index; LLM-mode behaviour still needs a run with a real key.** Summary:
 | C | 7 Injection gaps | Polite/indirect phrasing, fake source delimiters and base64-encoded instructions (decoded for inspection only) are detected; user text is wrapped and its angle brackets neutralised so it cannot open a source block. Security questions stay answerable. |
 | C | 10 CORS | Explicit per-environment allowlist plus a registered-origins file; wildcard refused in production. |
 | B | 4 Follow-up drift | Follow-ups are anchored to the conversation's product ("What about senior citizens?" during FD talk stays on FDs). |
-| B | 13 Session bearer, lazy expiry | Server stores only a SHA-256 of the session token, binds it to the client, enforces idle and absolute expiry on every read, sweeps every minute, and the new-chat button ends the session. SQLite by default, Postgres optional. |
+| B | 13 Session bearer, lazy expiry | Session id and session credential are separate; the server stores only a SHA-256 of the credential, binds it to the client and site, enforces idle and absolute expiry on every read, sweeps every minute, and the new-chat button revokes the session (credential required). Turns are stored with per-session sequence numbers and idempotent request ids, so retries and concurrent workers cannot duplicate or reorder history. A store outage returns a controlled 503. SQLite by default, Postgres tested (multi-store concurrency test). |
 | A | 2 Abstention | Future and prediction questions about rates or charges get a fixed "can't predict" reply with a link, never a dated number. Model "not found" replies use fixed wording. |
 | A | 3, 15 Applicability and citation noise | Sources for other products or for NRI-only variants are dropped before the model sees them; only sources cited in the text are shown. |
 | A | 9 False refusals | Common typos normalised ("gold lone"); the confidence gate relaxes slightly when keyword and vector search agree on the top page. |
@@ -221,13 +221,13 @@ index; LLM-mode behaviour still needs a run with a real key.** Summary:
 
 ## API
 
-`POST /v1/chat` `{"message": "FD rates for senior citizens?", "session_id": null}` →
+`POST /v1/chat` `{"message": "FD rates for senior citizens?", "session_id": null, "session_token": null, "request_id": "uuid", "site_id": "public-site"}` →
 ```json
-{"session_id": "…", "status": "answered | not_found | routed | refused | clarify",
+{"session_id": "…", "session_token": "… (first reply only; send it back with session_id)", "status": "answered | not_found | routed | refused | clarify",
  "answer": "… [1]", "sources": [{"n": 1, "title": "…", "url": "https://www.au.bank.in/…", "section": "…", "snippet": "…", "fetched_at": "…"}],
  "follow_ups": ["…"], "query_lang": "en | hi | hinglish", "latency_ms": 1234}
 ```
-Also `POST /v1/feedback`, `POST /v1/session/end`, `GET /v1/health`, `GET /v1/admin/status`,
+Repeating a `request_id` returns the stored reply instead of a second turn. Also `POST /v1/feedback`, `POST /v1/session/end` (needs `session_token`), `GET /v1/health`, `GET /v1/admin/status`,
 `GET|POST /v1/admin/sync` (admin bearer token), the portal API under `/portal/api` and the mock content API under
 `/mock-bank-api/v1`. Validation errors look like `{"error": "invalid_request", "detail": [{"field": "message", "error": "too_long"}]}`.
 

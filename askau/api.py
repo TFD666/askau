@@ -24,7 +24,7 @@ from .engine import Engine
 from .guard import scan_sensitive
 from .portal import routes as portal_routes
 from .portal.repo import ContentRepo, import_bootstrap
-from .store import SessionStore
+from .store import SessionStore, StoreUnavailable
 from .sync import DailyScheduler, KnowledgeStore, MockBankAPISource, SyncJobs, SyncPipeline
 
 DATA = os.environ.get("ASKAU_DATA", "data")          # bundled index (used until the first verified sync)
@@ -194,11 +194,18 @@ async def _http_error(request: Request, exc: StarletteHTTPException):
 
 class ChatIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=1000)
-    session_id: str | None = Field(None, max_length=128)
+    session_id: str | None = Field(None, max_length=64)
+    session_token: str | None = Field(None, max_length=128)
+    request_id: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")  # idempotency key per message
+    site_id: str | None = Field(None, max_length=64, pattern=r"^[\w.-]*$")
+
+
+# Bounded concurrent answer generation (CPU/RAM protection); independent sessions still run in parallel.
+CHAT_SLOTS = threading.BoundedSemaphore(int(os.environ.get("ASKAU_MAX_CONCURRENT_CHATS", "4")))
 
 
 class FeedbackIn(BaseModel):
-    session_id: str = Field(..., max_length=128)
+    session_id: str = Field(..., max_length=64)
     helpful: bool
     reason: str | None = Field(None, max_length=200)
 
@@ -220,17 +227,36 @@ def _client_fingerprint(request: Request) -> str:
 @app.post("/v1/chat")
 def chat(body: ChatIn, request: Request):
     _rate_limit(request.client.host if request.client else "?")
-    sid, history, _new = get_store().open(body.session_id, _client_fingerprint(request))
+    st = get_store()
+    site = body.site_id or ""
+    client = _client_fingerprint(request)
     try:
-        res = get_engine().answer(body.message, history)
-    except Exception:
-        log.exception("engine failure")
-        res = {"status": "error", "answer": "Sorry, something went wrong. Please try again, or call AU customer care "
-                                            "on 1800 1200 1200.", "sources": [], "follow_ups": []}
-    # history stores only the redacted user text and the answer (no secrets kept in memory)
-    history.append({"role": "user", "content": scan_sensitive(body.message).redacted})
-    history.append({"role": "assistant", "content": res.get("answer", "")[:600]})
-    get_store().save(sid, history[-MAX_TURNS * 2:])
+        sid, new_token, _new = st.open(body.session_id, body.session_token, client, site)
+    except StoreUnavailable:
+        raise HTTPException(503, "Chat is temporarily unavailable. Please try again shortly.")
+    with st.lock(sid):  # same-session turns are processed one at a time, in order
+        cached = st.replay(sid, body.request_id) if not _new else None
+        if cached is not None:  # retried submission: return the stored answer, no duplicate turn
+            return {"session_id": sid, **cached, "replayed": True}
+        history = st.history(sid)
+        if not CHAT_SLOTS.acquire(timeout=20):
+            raise HTTPException(503, "AskAU is busy. Please try again in a moment.")
+        try:
+            res = get_engine().answer(body.message, history)
+        except Exception:
+            log.exception("engine failure")
+            res = {"status": "error", "answer": "Sorry, something went wrong. Please try again.", "sources": [],
+                   "follow_ups": []}
+        finally:
+            CHAT_SLOTS.release()
+        public = {k: res.get(k) for k in ("status", "answer", "sources", "follow_ups", "query_lang", "mode",
+                                          "latency_ms", "confidence", "guard", "cached")}
+        # only the redacted user text and a truncated answer are stored (no secrets)
+        try:
+            st.append_turn(sid, scan_sensitive(body.message).redacted, res.get("answer", "")[:600], body.request_id,
+                           public)
+        except StoreUnavailable:
+            log.warning("could not store chat turn")
     metrics["requests"] += 1
     metrics["by_status"][res.get("status", "?")] += 1
     if res.get("guard"):
@@ -241,20 +267,26 @@ def chat(body: ChatIn, request: Request):
     log.info(json.dumps({"evt": "chat", "status": res.get("status"), "guard": res.get("guard"),
                          "lang": res.get("query_lang"), "mode": res.get("mode"), "ms": res.get("latency_ms"),
                          "n_src": len(res.get("sources", []))}))
-    public = {k: res.get(k) for k in ("status", "answer", "sources", "follow_ups", "query_lang", "mode",
-                                      "latency_ms", "confidence", "guard", "cached")}
-    return {"session_id": sid, **public}
+    out = {"session_id": sid, **public}
+    if new_token:
+        out["session_token"] = new_token  # returned once; the widget keeps it in sessionStorage for this tab
+    return out
 
 
 class EndIn(BaseModel):
-    session_id: str = Field(..., max_length=128)
+    session_id: str = Field(..., max_length=64)
+    session_token: str = Field(..., max_length=128)
+    site_id: str | None = Field(None, max_length=64, pattern=r"^[\w.-]*$")
 
 
 @app.post("/v1/session/end")
-def end_session(body: EndIn):
-    """Ends a conversation now (the widget's "new chat" button); stored history is deleted."""
-    get_store().end(body.session_id)
-    return {"ok": True}
+def end_session(body: EndIn, request: Request):
+    """Ends a conversation now (the widget's "new chat" button): the credential is revoked and history deleted."""
+    try:
+        ok = get_store().end(body.session_id, body.session_token, _client_fingerprint(request), body.site_id or "")
+    except StoreUnavailable:
+        raise HTTPException(503, "temporarily unavailable")
+    return {"ok": ok}
 
 
 @app.post("/v1/feedback")

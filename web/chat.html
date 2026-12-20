@@ -102,8 +102,10 @@
   };
 
   const log = document.getElementById("log"), q = document.getElementById("q"), langSel = document.getElementById("lang");
-  let sid = null;
-  try { sid = sessionStorage.getItem("askau_sid"); } catch (e) {}
+  // session id + separate credential, kept only for this browser tab (sessionStorage), never in URLs
+  let sid = null, stok = null;
+  const SITE = (params.get("site") || "").replace(/[^\w.-]/g, "").slice(0, 64);
+  try { sid = sessionStorage.getItem("askau_sid"); stok = sessionStorage.getItem("askau_stok"); } catch (e) {}
   let lang = params.get("lang") || "en";
   if (!T[lang]) lang = "en";
   langSel.value = lang;
@@ -207,9 +209,13 @@
     const t = el("div", "msg bot typing", T[lang].typing); log.appendChild(t); scroll();
     try {
       const r = await fetch(API + "/v1/chat", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, session_id: sid }) });
+        body: JSON.stringify({ message: text, session_id: sid, session_token: stok, site_id: SITE || null,
+                               request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, "") }) });
       const res = r.ok ? await r.json() : { status: "refused", answer: r.status === 429 ? "Too many requests. Please wait a minute." : "Sorry, something went wrong." };
-      if (res.session_id) { sid = res.session_id; try { sessionStorage.setItem("askau_sid", sid); } catch (e) {} }
+      if (res.session_id) {
+        if (res.session_token) stok = res.session_token;   // a new session was issued (first message, expiry or invalid)
+        sid = res.session_id; try { sessionStorage.setItem("askau_sid", sid); if (stok) sessionStorage.setItem("askau_stok", stok); } catch (e) {}
+      }
       t.remove(); addBot(res);
     } catch (e) { t.remove(); addBot({ status: "refused", answer: "Can't reach AskAU right now. Please try again." }); }
     busy = false; q.focus();
@@ -218,9 +224,9 @@
   document.getElementById("f").addEventListener("submit", e => { e.preventDefault(); ask(q.value); });
   langSel.addEventListener("change", () => { lang = langSel.value; greet(); });
   document.getElementById("reset").addEventListener("click", () => {
-    if (sid) fetch(API + "/v1/session/end", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sid }) }).catch(() => {});
-    sid = null; try { sessionStorage.removeItem("askau_sid"); } catch (e) {} greet(); });
+    if (sid && stok) fetch(API + "/v1/session/end", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: sid, session_token: stok, site_id: SITE || null }) }).catch(() => {});
+    sid = null; stok = null; try { sessionStorage.removeItem("askau_stok"); } catch (e) {} try { sessionStorage.removeItem("askau_sid"); } catch (e) {} greet(); });
 
   // Voice input (Finding 14): speech only fills the composer. Nothing is sent until the user presses Send.
   // Audio is handled by the browser's own speech recognition; AskAU never receives or stores audio.

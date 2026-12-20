@@ -57,7 +57,7 @@ project's accuracy**.
 
 | Run | Behaviour | Recall@5 | Citation accuracy | Unsupported numbers |
 |---|---|---|---|---|
-| `mid-extractive` (Dec 18, before repairs), 117 items | 90.6% | 96.7% | 88.8% | 0% |
+| `mid-extractive` (Dec 18, before repairs; built on an earlier index build, 14:17 vs 14:54), 117 items | 90.6% | 96.7% | 88.8% | 0% |
 | `dec20-extractive-main` (after repairs), same 117 items | 97.4% | 96.7% | 89.1% | 0% |
 | `dec20-extractive-smoke`, 24 new Dec 20 cases (`eval/questions_dec20.jsonl`) | 24/24 | – | – | 0% |
 
