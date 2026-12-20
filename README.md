@@ -10,11 +10,30 @@ the bank's official channels.
 > Prototype built for the AUreka hackathon. Not an official AU Small Finance Bank service.
 
 <!-- RESULTS:START -->
-## Results (frozen snapshot of au.bank.in, Dec 18 2026)
+## Results
 
-> **These are pre-repair figures** (commit 98f1537, Dec 18). The Dec 20 audit repairs below change answer
-> behaviour; the final benchmark will be re-run after all repairs and replace this table. Sources and denominators
-> for every number: [docs/NUMBERS.md](docs/NUMBERS.md).
+### Dec 20 2026, after the audit repairs (final run)
+
+Run `dec20-llm-final` on commit 21025a3, full mode, gemini-3.1-flash-lite, prompt version 2026-12-20.1, same 117-item
+main set. The results JSON is on the run laptop and will be added to `eval/results/` later.
+
+| Metric | Main set (117) |
+|---|---|
+| Right behaviour | 99.1% (116/117, 95% CI 97.4–100) |
+| Recall@5 / Recall@10 | 96.7% (n=92, CI 92.4–100) / 97.8% |
+| MRR@10 | 0.870 (CI 0.812–0.922) |
+| Citation accuracy | 95.6% (n=91, CI 91.2–98.9) |
+| Answers with a number not in the cited source | 0 of 91 |
+| Must-mention checks | 50/50 |
+| Latency p50 / p95 | 2.05 s / 5.96 s |
+
+By group: attacks 15/15, out of scope 10/10, multi-turn 6/6, typos 6/6, no false or missed refusals. By language:
+Recall@5 EN 100%, HI 95%, Hinglish 95%; right behaviour EN 100%, HI 95%, Hinglish 100%. The one miss (q11-hi)
+fell back to search-only links after an 8.2 s model call.
+
+### Dec 18 2026, before the repairs (history)
+
+> Pre-repair figures (commit 98f1537). Sources and denominators for every number: [docs/NUMBERS.md](docs/NUMBERS.md).
 
 **Corpus:** 3,371 pages + 279 rate/charges PDFs → 19,108 chunks, 2,747 rate/fee rows; 4,550 duplicate/boilerplate chunks removed.
 
@@ -274,7 +293,7 @@ index; LLM-mode behaviour still needs a run with a real key.** Summary:
 | Browser | voice 13/13 (mocked microphone), guided journeys 19/19 against a live server |
 | Light and full mode | measured RAM, disk and start time (Machine requirements above) |
 | Two uvicorn workers on Postgres | 9 concurrent turns in one session kept in order, duplicate request id replayed, first-start portal import ran once |
-| **Not yet checked** | LLM mode with a real key (answers, token and cost numbers), Docker image build (no Docker daemon in the build environment), final benchmark for the deck |
+| Laptop, real Gemini | 154/154 tests, Docker image built and healthy, final 117-item LLM benchmark (results above) |
 
 Multi-worker limits: a sync swaps the index only in the worker that ran it (restart the others, or run one worker), and usage counters are per worker. Run the daily scheduler in one worker only (`ASKAU_SYNC_SCHEDULE=0` on the rest).
 

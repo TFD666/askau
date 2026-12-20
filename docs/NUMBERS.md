@@ -74,3 +74,24 @@ python -m eval.run --data data --name final-post-repair-dec20 --file eval/questi
 Each run writes `eval/results/<name>.json` (deterministic scores, run metadata: git commit, prompt version,
 question-file hash, mode) and `<name>-human-review.csv` for hand grading (completeness, correctness, claim support,
 product/customer fit). Report deterministic scores, human grades and any LLM-judge score separately.
+
+
+## Dec 20 final LLM run (post-repair)
+
+Run `dec20-llm-final` on Bear's laptop: commit 21025a3, full mode, gemini-3.1-flash-lite, prompt 2026-12-20.1,
+eval/questions.jsonl (117 items). Results file `eval/results/dec20-llm-final.json` (to be committed from the laptop).
+
+| Number | Value | Denominator |
+|---|---|---|
+| Right behaviour | 99.1% (CI 97.4–100) | 116/117 |
+| Core questions behaviour (deck slide 9) | 98.8% | 79/80 (117 minus 37 typo, multi-turn, out-of-scope and attack items, all passed) |
+| Recall@5 | 96.7% (CI 92.4–100) | n=92 |
+| Recall@10 | 97.8% | n=92 |
+| MRR@10 | 0.870 (CI 0.812–0.922) | n=92 |
+| Citation accuracy | 95.6% (CI 91.2–98.9) | n=91 |
+| Unsupported numbers | 0 | 91 answers |
+| Latency p50 / p95 | 2.05 s / 5.96 s (deck: 2.1 s / 6.0 s) | 117 |
+| Recall@5 by language | EN 100%, HI 95%, Hinglish 95% | 20 each |
+| Behaviour by language | EN 100%, HI 95%, Hinglish 100% | 20 each |
+
+Deck slide 9 now uses this run; slide 10 (model bake-off) stays the Dec 18 comparison and is labelled so.
