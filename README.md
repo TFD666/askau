@@ -238,7 +238,7 @@ Detection is by page URL and dates; it does not compare the numbers inside two d
 ## Dec 20 audit repairs
 
 All 17 open findings from the Dec 20 audits (Groups A to F) are addressed in code with regression tests
-(`pytest -q tests`, 118 tests). **Verified with a stub LLM and fake index only, plus extractive mode on the real
+(`pytest -q tests`, 144 tests on Dec 20; session store tests also pass on Postgres 16). **Verified with a stub LLM and fake index only, plus extractive mode on the real
 index; LLM-mode behaviour still needs a run with a real key.** Summary:
 
 | Group | Finding | What changed |
@@ -259,6 +259,16 @@ index; LLM-mode behaviour still needs a run with a real key.** Summary:
 | D | 14 Voice auto-send | Speech only fills the input; the user edits and presses Send. Errors, partial or empty results never send. |
 | E | 11 Python version | Requirements and run scripts say 3.11–3.13; 3.13 with torch 2.16 verified. |
 | F | 12 Deck 93% | Corrected to the measured 92.5%; see docs/NUMBERS.md for every number's source. |
+
+### Verification status (Dec 20)
+
+| Checked | How |
+|---|---|
+| Unit and API tests | 144 pass on Python 3.13.18 (stub LLM, fake index); session store also on Postgres 16 |
+| Real index, extractive mode | 117-item benchmark behaviour 97.4%, recall@5 96.7%; 24-item Dec 20 set 24/24 (docs/NUMBERS.md) |
+| Browser | voice 13/13 (mocked microphone), guided journeys 19/19 against a live server |
+| Light and full mode | measured RAM, disk and start time (Machine requirements above) |
+| **Not yet checked** | LLM mode with a real key (answers, token and cost numbers), Docker image build (no Docker daemon in the build environment), multi-worker uvicorn, final benchmark for the deck |
 
 ## API
 
