@@ -268,7 +268,10 @@ index; LLM-mode behaviour still needs a run with a real key.** Summary:
 | Real index, extractive mode | 117-item benchmark behaviour 97.4%, recall@5 96.7%; 24-item Dec 20 set 24/24 (docs/NUMBERS.md) |
 | Browser | voice 13/13 (mocked microphone), guided journeys 19/19 against a live server |
 | Light and full mode | measured RAM, disk and start time (Machine requirements above) |
-| **Not yet checked** | LLM mode with a real key (answers, token and cost numbers), Docker image build (no Docker daemon in the build environment), multi-worker uvicorn, final benchmark for the deck |
+| Two uvicorn workers on Postgres | 9 concurrent turns in one session kept in order, duplicate request id replayed, first-start portal import ran once |
+| **Not yet checked** | LLM mode with a real key (answers, token and cost numbers), Docker image build (no Docker daemon in the build environment), final benchmark for the deck |
+
+Multi-worker limits: a sync swaps the index only in the worker that ran it (restart the others, or run one worker), and usage counters are per worker. Run the daily scheduler in one worker only (`ASKAU_SYNC_SCHEDULE=0` on the rest).
 
 ## API
 

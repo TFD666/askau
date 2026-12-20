@@ -39,7 +39,9 @@ def now_iso(t: float | None = None) -> str:
 class ContentRepo:
     def __init__(self, path: str):
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        # timeout: several API workers share this file; writers wait for each other instead of failing
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=60)
+        self.db.execute("PRAGMA busy_timeout=60000")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.lock = threading.RLock()
         self.db.executescript("""
@@ -366,7 +368,7 @@ def import_bootstrap(repo: ContentRepo, chunks_path: str, actor: str = "bootstra
                                   "page": c.get("page")})
     added = 0
     with repo.lock:
-        repo.db.execute("BEGIN")
+        repo.db.execute("BEGIN IMMEDIATE")  # take the write lock first: a second worker waits, then skips everything
         try:
             for url, p in pages.items():
                 cid = "crawl-" + hashlib.sha1(url.encode()).hexdigest()[:12]
