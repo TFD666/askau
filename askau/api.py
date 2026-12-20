@@ -104,6 +104,7 @@ def _swap_engine(version_id: str):
         raise
     with _lock:
         engine = new
+    _note_config()
     import gc
     gc.collect()
     try:  # hand freed memory of the old index back to the OS (glibc); harmless elsewhere
@@ -152,6 +153,22 @@ def _sweeper():
             log.warning("session sweep failed")
 
 
+CURRENT_CONFIG: dict = {}
+
+
+def _note_config():
+    """Point 5: version the answer configuration (prompt, model, thresholds, index) and log changes."""
+    global CURRENT_CONFIG
+    try:
+        CURRENT_CONFIG = config.answer_config(get_engine())
+        ch = config.record_answer_config(STATE, CURRENT_CONFIG)
+        if ch["changed"]:
+            log.info(json.dumps({"evt": "answer_config_changed", "config_id": CURRENT_CONFIG["config_id"],
+                                 "previous": ch["previous"]}))
+    except Exception as e:  # never block startup or a swap on bookkeeping
+        log.warning(json.dumps({"evt": "answer_config_record_failed", "error": type(e).__name__}))
+
+
 @app.on_event("startup")
 def _startup():
     if PORTAL_ENABLED:
@@ -168,6 +185,7 @@ def _startup():
         scheduler = DailyScheduler(get_jobs(), float(os.environ.get("ASKAU_SYNC_INTERVAL_H", "24")),
                                    float(os.environ.get("ASKAU_SYNC_FIRST_DELAY_S", "300")))
         scheduler.start()
+    _note_config()
     # Finding 6: report only whether the admin secret is configured, never its value
     log.info(json.dumps({"evt": "startup", "env": config.ENV, "admin_auth": config.admin_status(),
                          "session_store": get_store().kind, "light_mode": config.LIGHT,
@@ -267,7 +285,7 @@ def chat(body: ChatIn, request: Request):
     # structured log without user content
     log.info(json.dumps({"evt": "chat", "status": res.get("status"), "guard": res.get("guard"),
                          "lang": res.get("query_lang"), "mode": res.get("mode"), "ms": res.get("latency_ms"),
-                         "n_src": len(res.get("sources", []))}))
+                         "n_src": len(res.get("sources", [])), "config_id": CURRENT_CONFIG.get("config_id")}))
     out = {"session_id": sid, **public}
     if new_token:
         out["session_token"] = new_token  # returned once; the widget keeps it in sessionStorage for this tab
@@ -323,6 +341,7 @@ def admin_status(authorization: str = Header("")):
                         "guards": metrics["guards"], "feedback": metrics["feedback"],
                         "latency_p50_ms": p(0.5), "latency_p95_ms": p(0.95)},
             "llm_usage": usage.snapshot(),
+            "answer_config": CURRENT_CONFIG, "answer_config_history": config.answer_config_history(STATE, 5),
             "environment": {"env": config.ENV, "light_mode": config.LIGHT,
                             "llm_configured": get_engine().llm.available if hasattr(get_engine(), "llm") else None,
                             "llm_model": getattr(getattr(get_engine(), "llm", None), "model", None),

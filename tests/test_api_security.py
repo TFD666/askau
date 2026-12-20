@@ -276,3 +276,18 @@ def test_admin_status_reports_usage_and_environment_without_secrets(api, monkeyp
     assert u["llm_calls"] == 2 and u["answers"]["extractive_or_search_only"] == 1 and u["est_cost_per_answer_usd"] == 2.0
     assert env["env"] == "test" and env["admin_auth"] == "configured" and env["llm_configured"] is False
     usage.reset()
+
+
+def test_answer_config_versioned(api, tmp_path):
+    mod, c = api
+    from askau import config
+    mod._note_config()
+    r = c.get("/v1/admin/status", headers={"Authorization": f"Bearer {TOKEN}"}).json()
+    cid = r["answer_config"]["config_id"]
+    assert len(cid) == 12 and r["answer_config_history"][0]["config_id"] == cid and "key" not in json.dumps(r["answer_config"]).lower()
+    mod._note_config()  # unchanged config is not re-recorded
+    assert len(config.answer_config_history(mod.STATE)) == 1
+    cfg = dict(r["answer_config"], prompt_version="other"); cfg.pop("config_id")
+    import hashlib
+    cfg["config_id"] = hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:12]
+    assert config.record_answer_config(mod.STATE, cfg) == {"changed": True, "previous": cid}

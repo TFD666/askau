@@ -149,6 +149,13 @@ billed), cached answers, and estimated cost in total and per answer. Prices are 
 cost 0 and are listed as unpriced. Counters are in memory and per worker, and no prompt or answer text is kept.
 Verified with mocked model responses only (`tests/test_usage.py`); real token numbers need an LLM-mode run.
 
+### Answer-config versioning (Point 5)
+
+Index versions already roll back through the admin recover endpoint. The settings that shape answers (prompt version,
+model and fallback, retrieval gates, light mode, index version) are hashed into a `config_id`. It is written to
+`state/answer_config_history.jsonl` whenever it changes (with the previous id), shown in admin status, and added to every
+chat log line, so any answer can be traced to its config and a bad change rolled back by restoring the listed values.
+
 ### Rebuild from a fresh crawl
 ```bash
 python crawler/crawl.py --out snapshot            # ~2 h at 1 req/s; resumable

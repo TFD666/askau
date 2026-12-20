@@ -76,3 +76,54 @@ _SAFE_TYPES = {"missing": "missing_required_field", "string_too_long": "too_long
 
 def safe_error_type(t: str) -> str:
     return _SAFE_TYPES.get(t, "invalid_value")
+
+
+# ---------- answer-config versioning (Point 5) ----------
+def answer_config(engine) -> dict:
+    """Everything that changes how answers are produced, without secrets. Its hash goes into admin status and
+    each chat log line, so any answer can be traced to the prompt, model, thresholds and index that produced it."""
+    from . import engine as eng
+    llm = getattr(engine, "llm", None)
+    cfg = {"prompt_version": eng.PROMPT_VERSION, "top_sources": eng.TOP_SOURCES, "candidates": eng.CANDIDATES,
+           "min_dense_llm": eng.MIN_DENSE_LLM, "min_dense_extractive": eng.MIN_DENSE_EXTRACTIVE,
+           "min_lexical_light": eng.MIN_LEXICAL_LIGHT, "light_mode": LIGHT,
+           "llm_configured": bool(llm and llm.available), "llm_model": getattr(llm, "model", None),
+           "llm_fallback": getattr(llm, "fallback", None), "index_version": getattr(engine, "index_version", None)}
+    import hashlib
+    import json as _json
+    cfg["config_id"] = hashlib.sha256(_json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:12]
+    return cfg
+
+
+def record_answer_config(state_dir: str, cfg: dict) -> dict:
+    """Appends the config to state/answer_config_history.jsonl when it differs from the last entry.
+    Rolling back = restoring the previous entry's values (env vars / index version), which the history lists."""
+    import json as _json
+    import time as _time
+    path = os.path.join(state_dir, "answer_config_history.jsonl")
+    last = None
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    last = _json.loads(line)
+    except (OSError, ValueError):
+        pass
+    if last and last.get("config_id") == cfg["config_id"]:
+        return {"changed": False, "previous": last.get("previous_config_id")}
+    os.makedirs(state_dir, exist_ok=True)
+    entry = dict(cfg, recorded_at=_time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
+                 previous_config_id=last.get("config_id") if last else None)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(_json.dumps(entry) + "\n")
+    return {"changed": True, "previous": entry["previous_config_id"]}
+
+
+def answer_config_history(state_dir: str, limit: int = 20) -> list:
+    import json as _json
+    try:
+        with open(os.path.join(state_dir, "answer_config_history.jsonl"), encoding="utf-8") as f:
+            rows = [_json.loads(l) for l in f if l.strip()]
+    except (OSError, ValueError):
+        return []
+    return rows[-limit:][::-1]
