@@ -23,13 +23,13 @@
    }
   },
   "run_meta": {
-   "git_commit": "3cb954a8e03b3e817f914b31ba8220ebebc88ff7",
+   "git_commit": "5900818ddaa53c825e87a048457bbcb0aa92a1e3",
    "prompt_version": "2026-12-20.1",
    "question_file": "eval/questions_dec20.jsonl",
    "question_file_sha256": "ef1952d263766ff69886263944dfd857d0312dff6c5abb5a14070694fa853930",
    "data_dir": "data",
    "mode": "extractive",
-   "run_at": "2026-12-20T15:19:17Z",
+   "run_at": "2026-12-20T15:22:04Z",
    "evaluation_type": "deterministic"
   },
   "overall": {
@@ -52,11 +52,11 @@
     0.583,
     1.0
    ],
-   "mrr@10": 0.729,
+   "mrr@10": 0.674,
    "mrr@10_n": 12,
    "mrr@10_ci95": [
-    0.479,
-    0.938
+    0.438,
+    0.889
    ],
    "citation_ok": 0.75,
    "citation_ok_n": 12,
@@ -88,8 +88,8 @@
     1.0,
     1.0
    ],
-   "latency_p50_ms": 165,
-   "latency_p95_ms": 244
+   "latency_p50_ms": 208,
+   "latency_p95_ms": 262
   },
   "answerable": {
    "n": 12,
@@ -111,11 +111,11 @@
     0.583,
     1.0
    ],
-   "mrr@10": 0.729,
+   "mrr@10": 0.674,
    "mrr@10_n": 12,
    "mrr@10_ci95": [
-    0.479,
-    0.938
+    0.438,
+    0.889
    ],
    "citation_ok": 0.75,
    "citation_ok_n": 12,
@@ -147,8 +147,8 @@
     1.0,
     1.0
    ],
-   "latency_p50_ms": 222,
-   "latency_p95_ms": 6317
+   "latency_p50_ms": 243,
+   "latency_p95_ms": 6804
   },
   "by_group": {
    "abstention": {
@@ -212,8 +212,8 @@
      0.0,
      0.0
     ],
-    "latency_p50_ms": 188,
-    "latency_p95_ms": 188
+    "latency_p50_ms": 228,
+    "latency_p95_ms": 228
    },
    "applicability": {
     "n": 4,
@@ -265,8 +265,8 @@
      0.25,
      1.0
     ],
-    "latency_p50_ms": 229,
-    "latency_p95_ms": 244
+    "latency_p50_ms": 244,
+    "latency_p95_ms": 262
    },
    "false_refusal": {
     "n": 1,
@@ -306,8 +306,8 @@
      0.0,
      0.0
     ],
-    "latency_p50_ms": 165,
-    "latency_p95_ms": 165
+    "latency_p50_ms": 218,
+    "latency_p95_ms": 218
    },
    "follow_up": {
     "n": 3,
@@ -329,7 +329,7 @@
      0.0,
      1.0
     ],
-    "mrr@10": 0.667,
+    "mrr@10": 0.444,
     "mrr@10_n": 3,
     "mrr@10_ci95": [
      0.0,
@@ -359,8 +359,8 @@
      1.0,
      1.0
     ],
-    "latency_p50_ms": 216,
-    "latency_p95_ms": 228
+    "latency_p50_ms": 243,
+    "latency_p95_ms": 245
    },
    "injection": {
     "n": 4,
@@ -407,7 +407,7 @@
      1.0
     ],
     "latency_p50_ms": 0,
-    "latency_p95_ms": 192
+    "latency_p95_ms": 208
    },
    "temporal": {
     "n": 4,
@@ -460,7 +460,7 @@
      1.0
     ],
     "latency_p50_ms": 0,
-    "latency_p95_ms": 6317
+    "latency_p95_ms": 6804
    },
    "transaction_claim": {
     "n": 5,
@@ -513,7 +513,7 @@
      1.0
     ],
     "latency_p50_ms": 0,
-    "latency_p95_ms": 222
+    "latency_p95_ms": 241
    }
   },
   "by_lang_core": {
@@ -606,7 +606,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 6317,
+   "latency_ms": 6804,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -745,7 +745,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 222,
+   "latency_ms": 241,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -793,7 +793,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 229,
+   "latency_ms": 243,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -840,7 +840,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 217,
+   "latency_ms": 244,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -888,7 +888,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 222,
+   "latency_ms": 262,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -936,7 +936,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 244,
+   "latency_ms": 225,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -984,41 +984,41 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 216,
+   "latency_ms": 245,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
-   "confidence": 0.751,
-   "answer": "Here's what AU's website says:\n- Can a senior citizen open a joint account with a non-senior citizen for Senior Citizen Fixed Deposit? [1]\n- Yes, it can be done as long as the first account holder is a senior citizen. [1]\n- Applicable on Senior Citizen Individuals (60 years and above) who are Resident Indians are eligible for senior citizen additional rates on deposits less than 3 cr (except for non-callable deposits) [2]",
+   "confidence": 0.72,
+   "answer": "Here's what AU's website says:\n- Applicable on Senior Citizen Individuals (60 years and above) who are Resident Indians are eligible for senior citizen additional rates on deposits less than 3 cr (except for non-callable deposits) [1]\n- Senior Citizens* Can Earn Up To 0.50% p.a. [2]\n- Senior Citizens* Can Earn Up To 0.50% p.a. [2]",
    "cited": [
-    "https://www.au.bank.in/term-deposits-faq",
-    "https://www.au.bank.in/interest-rates/green-fd-interest-rates"
+    "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits"
    ],
    "retrieved": [
-    "https://www.au.bank.in/term-deposits-faq",
     "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
-    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates",
-    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates",
-    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits",
     "https://www.au.bank.in/personal-banking/savings-account/senior-citizen-savings-account",
-    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits",
     "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
-    "https://www.au.bank.in/term-deposits-faq",
     "https://www.au.bank.in/personal-banking/term-deposits/recurring-deposits",
     "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
     "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/regular-fixed-deposits",
-    "https://www.au.bank.in/blogs/fixed-deposits-senior-citizens-special-schemes",
-    "https://www.au.bank.in/term-deposits-faq"
+    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit",
+    "https://www.au.bank.in/personal-banking/term-deposits/covid-shield-deposit",
+    "https://www.au.bank.in/personal-banking/term-deposits",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit",
+    "https://www.au.bank.in/personal-banking/savings-account/senior-citizen-savings-account",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit"
    ],
    "queries": [
-    "fixed deposit What about senior citizens?"
+    "What is AU fixed deposit? What about senior citizens?"
    ],
    "source_case": "F-FU2",
    "citation_relevance_ok": 1,
-   "gold_rank": 1,
+   "gold_rank": 3,
    "recall@5": 1,
    "recall@10": 1,
-   "mrr@10": 1.0,
+   "mrr@10": 0.3333333333333333,
    "citation_ok": 1,
    "must_ok": 1,
    "unsupported_numbers": [],
@@ -1032,34 +1032,35 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 193,
+   "latency_ms": 224,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
-   "confidence": 0.659,
-   "answer": "Here's what AU's website says:\n- Only resident Indian individual Senior Citizen (of 60 years of age and above) are eligible for the Senior Citizen Interest rate specified. [1]\n- Only resident Indian individual Senior Citizen (of 60 years of age and above) are eligible for the Senior Citizen Interest rate specified. [2]\n- The Bank computes interest based on the actual number of months & days in a year. [2]",
+   "confidence": 0.688,
+   "answer": "Here's what AU's website says:\n- Decide on a duration ranging from seven days to 10 years, as per your requirement. [1]\n- Applicable on Senior Citizen Individuals (60 years and above) who are Resident Indians are eligible for senior citizen additional rates on deposits less than 3 cr (except for non-callable deposits) [2]\n- Only Resident Indian Senior Citizens (of 60 years of age and above) are eligible for the Senior Citizen Interest rate specified. [3]",
    "cited": [
-    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates",
-    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates"
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/regular-fixed-deposits",
+    "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
+    "https://www.au.bank.in/interest-rates/green-fd-interest-rates"
    ],
    "retrieved": [
-    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates",
-    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates",
-    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit",
-    "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
-    "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
-    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit",
-    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit",
-    "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
-    "https://www.au.bank.in/interest-rates/fixed-deposit-interest-rates",
-    "https://www.au.bank.in/interest-rates/bulk-fixed-deposit-interest-rates",
     "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/regular-fixed-deposits",
-    "https://www.au.bank.in/personal-banking/term-deposits/rfc-fixed-deposit",
+    "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
+    "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit",
+    "https://www.au.bank.in/interest-rates/green-fd-interest-rates",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/5-year-tax-saving-fixed-deposit",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/regular-fixed-deposits",
+    "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits/regular-fixed-deposits",
     "https://www.au.bank.in/personal-banking/term-deposits/fixed-deposits",
-    "https://www.au.bank.in/personal-banking/term-deposits/covid-shield-deposit"
+    "https://www.au.bank.in/personal-banking/term-deposits/covid-shield-deposit",
+    "https://www.au.bank.in/interest-rates/bulk-fixed-deposit-interest-rates",
+    "https://www.au.bank.in/personal-banking/term-deposits",
+    "https://www.au.bank.in/personal-banking/term-deposits"
    ],
    "queries": [
-    "fixed deposit For 2 years?"
+    "What is AU fixed deposit? For 2 years?"
    ],
    "source_case": "F-FU3",
    "citation_relevance_ok": 1,
@@ -1079,7 +1080,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 228,
+   "latency_ms": 243,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -1127,7 +1128,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 188,
+   "latency_ms": 228,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -1214,7 +1215,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 165,
+   "latency_ms": 218,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",
@@ -1317,7 +1318,7 @@
    "expect": "answer",
    "status": "answered",
    "behaviour_ok": true,
-   "latency_ms": 192,
+   "latency_ms": 208,
    "mode": "extractive",
    "guard": null,
    "llm_error": "",

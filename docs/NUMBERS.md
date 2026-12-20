@@ -48,3 +48,29 @@ repo copy and the project copy), so a rebuild reproduces the same values.
 The repairs are verified with deterministic tests using a stub LLM and a fake index (`tests/`, 118 passing), plus an
 extractive-mode run on the real 19,108-chunk index. **No LLM-mode run has been done after the repairs**, so no
 post-repair accuracy number exists yet. Do not quote one until the final benchmark has been run.
+
+## Extractive-mode check after the repairs (no LLM; not a final result)
+
+Run on Dec 20 in the cloud build machine with no model key, so answers are quoted source lines, not written
+answers. Useful only as a no-regression check of retrieval, guards and routing; **do not quote these as the
+project's accuracy**.
+
+| Run | Behaviour | Recall@5 | Citation accuracy | Unsupported numbers |
+|---|---|---|---|---|
+| `mid-extractive` (Dec 18, before repairs), 117 items | 90.6% | 96.7% | 88.8% | 0% |
+| `dec20-extractive-main` (after repairs), same 117 items | 97.4% | 96.7% | 89.1% | 0% |
+| `dec20-extractive-smoke`, 24 new Dec 20 cases (`eval/questions_dec20.jsonl`) | 24/24 | – | – | 0% |
+
+No item regressed; 8 items were fixed (t05, q05-hinglish, q27-en and five out-of-scope items). Known remaining
+weakness seen in the smoke run: a UPI question can still cite a "UPI credit card" product page (citation relevance
+6/7), and a Hinglish follow-up switching to home loans retrieves weak pages without the model's query rewrite.
+
+## How to run the final benchmark (after all work is done, with a real key)
+
+```bash
+python -m eval.run --data data --name final-post-repair --sleep 1.5                         # original 117 items
+python -m eval.run --data data --name final-post-repair-dec20 --file eval/questions_dec20.jsonl --sleep 1.5
+```
+Each run writes `eval/results/<name>.json` (deterministic scores, run metadata: git commit, prompt version,
+question-file hash, mode) and `<name>-human-review.csv` for hand grading (completeness, correctness, claim support,
+product/customer fit). Report deterministic scores, human grades and any LLM-judge score separately.

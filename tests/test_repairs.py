@@ -267,7 +267,7 @@ def test_followup_senior_citizens_stays_on_fd():                    # F-FU2
     e = make_engine([SCSA, FD], [ans("Senior citizens get up to 0.50% p.a. extra on FDs [1].")])
     r = e.answer("What about senior citizens?", FD_HISTORY)
     assert r["topic"]["products"] == ["fd"] and r["topic"]["from_history"]
-    assert e.index.queries[0][0].startswith("fixed deposit")
+    assert "fixed deposit" in e.index.queries[0][0].lower()
     assert all("savings-account" not in s["url"] for s in r["sources"])
     assert "Senior Citizen Savings Account" not in e.llm.prompts[-1][1].split("<conversation>")[0]
 

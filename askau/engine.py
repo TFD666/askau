@@ -126,14 +126,15 @@ class Engine:
         return len(tokenize(query)) <= 4 or bool(FOLLOWUP_HINT.search(query.strip()))
 
     def _standalone(self, query: str, history: list[dict], anchor: set[str] | None = None) -> str:
-        """Follow-ups are resolved against the conversation's product only (Group B, finding 4), not the whole
-        previous message, so "What about senior citizens?" during FD talk stays about FDs."""
+        """Follow-ups are searched together with the previous question (keeps sub-types such as "kids savings
+        account"); drift to other products is prevented by the product anchor, which filters the evidence and is
+        given to the model (Group B, finding 4)."""
         if not history or not self._is_followup(query):
             return query
-        if anchor:
-            return " ".join(PRODUCT_LABEL[p] for p in sorted(anchor)) + " " + query
         last_user = next((h["content"] for h in reversed(history) if h.get("role") == "user"), None)
-        return f"{last_user} {query}" if last_user else query
+        if last_user:
+            return f"{last_user} {query}"
+        return (" ".join(PRODUCT_LABEL[p] for p in sorted(anchor)) + " " + query) if anchor else query
 
     def _rewrite(self, query: str, history: list[dict], lang: str, anchor: set[str] | None = None) -> str | None:
         # bge-m3 already matches Hindi/Hinglish to English pages (Recall@5 100% without a rewrite on the
