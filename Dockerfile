@@ -4,13 +4,18 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu \
  && pip install --no-cache-dir -r requirements.txt "psycopg[binary]==3.3.10"
-# bake the embedding model into the image so containers start without network
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-m3')"
+# Embedding model (2.3 GB). BAKE_MODEL=1 (default): baked into the image, containers start offline.
+# BAKE_MODEL=0: smaller image; the model comes from the /models volume (an existing Hugging Face cache, see
+# docker-compose.yml HF_CACHE) or is downloaded there on first start. Light mode (ASKAU_LIGHT=1) needs no model.
+ARG BAKE_MODEL=1
+RUN mkdir -p /models && if [ "$BAKE_MODEL" = "1" ]; then \
+      python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-m3')"; \
+    else echo "skipping model bake (BAKE_MODEL=$BAKE_MODEL)"; fi
 COPY askau ./askau
 COPY web ./web
 COPY data ./data
 ENV ASKAU_STATE_DIR=/app/state ASKAU_ENV=production
-RUN useradd -r -u 10001 askau && mkdir -p /app/state && chown -R askau /app
+RUN useradd -r -u 10001 askau && mkdir -p /app/state && chown -R askau /app /models
 VOLUME /app/state
 USER askau
 EXPOSE 8000

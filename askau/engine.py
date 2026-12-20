@@ -308,6 +308,9 @@ class Engine:
 
         # 5. retrieval: original (+context) and an English rewrite when useful
         standalone = self._standalone(clean, history, anchor)
+        tenure = intent.tenure_months(clean)
+        if tenure:  # rate tables use month ranges: "2 years" must also be searched as "24 months"
+            standalone += " " + " ".join(f"{m} months" for _, m in tenure)
         queries = [standalone]
         rw = self._rewrite(clean, history, lang, anchor)
         if rw and rw.lower() != standalone.lower():
@@ -323,6 +326,28 @@ class Engine:
         expired = [h for h in hits if h.get("effective_to") and str(h["effective_to"])[:10] < today]
         res["dropped_expired"] = [h["url"] for h in expired][:8]
         kept = [h for h in hits if h not in expired and intent.applicable(h, want_p, want_s)]
+        if intent.is_comparison(clean, want_p):
+            # comparison across products: one narrowed search per product, interleaved, so every compared product
+            # gets its own evidence instead of the best-matching product filling all source slots
+            per = []
+            order = sorted(want_p, key=lambda p: (m.start() if (m := intent.PRODUCTS[p].search(clean)) else 999, p)
+                           if p in intent.PRODUCTS else (999, p))  # products in the order the user named them
+            for p in order:
+                sub = intent.product_subquery(p, PRODUCT_LABEL.get(p, p), clean, want_p)
+                ph = self.index.search([sub], k=CANDIDATES)
+                per.append([h for h in ph if not (h.get("effective_to") and str(h["effective_to"])[:10] < today)
+                            and intent.applicable(h, {p}, want_s)])
+            res["queries"] = queries + [intent.product_subquery(p, PRODUCT_LABEL.get(p, p), clean, want_p) for p in order]
+            merged, seen = [], set()
+            for i in range(max((len(x) for x in per), default=0)):
+                for lst in per:
+                    if i < len(lst):
+                        key = (lst[i]["url"], lst[i].get("section", ""), lst[i]["text"][:120])
+                        if key not in seen:
+                            seen.add(key)
+                            merged.append(lst[i])
+            if merged:
+                kept = merged
         res["dropped_inapplicable"] = [h["url"] for h in hits if h not in kept][:8]
         srcs = kept[:TOP_SOURCES]
         best_dense = max((h.get("dense_cos", 0) for h in srcs[:3]), default=0)
@@ -347,6 +372,12 @@ class Engine:
             topic_line = (f"\nTOPIC: the question is about {', '.join(PRODUCT_LABEL[p] for p in sorted(want_p))}"
                           f"{' (customer segment: ' + ', '.join(sorted(want_s)) + ')' if want_s else ''}. Answer only about "
                           f"that; do not bring in other products or customer types.\n") if want_p else ""
+            tnote = intent.tenure_note(clean)
+            if intent.is_comparison(clean, want_p):
+                topic_line += ("COMPARISON: give each product's figures from its own sources. If the sources have nothing "
+                               "for one product, say that for that product only; never fill the gap.\n")
+            if tnote:
+                topic_line += tnote + "\n"
             user_p = (f"SOURCES:\n{self._source_block(srcs)}\n{topic_line}\n<conversation>\n{conv or '(none)'}\n</conversation>\n\n"
                       f"<user_question>\n{guard.neutralize_user_text(clean)}\n</user_question>")
             deadline = time.monotonic() + LLM_BUDGET_S
@@ -388,8 +419,8 @@ class Engine:
         cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", answer)} or set(used))
         # renumber citations to the order shown to the user
         res["sources"] = [dict(self._src_out(srcs[n - 1]), n=n) for n in cited if 1 <= n <= len(srcs)]
-        if advice:  # Finding 17: explicit personal-advice boundary, deterministic
-            answer = intent.ADVICE_NOTE[lang] + "\n" + answer
+        if advice:  # Finding 17: explicit personal-advice boundary, deterministic, shown once
+            answer = intent.ADVICE_NOTE[lang] + "\n" + (intent.strip_disclaimers(answer) or answer)
         if guard.output_violation(answer):  # last line of defence on every answer path (Finding 1)
             res["mode"] = "search_only"
             return done("search_only", prefix + SEARCH_ONLY[lang], guard="output_blocked",

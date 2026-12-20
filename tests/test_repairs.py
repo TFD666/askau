@@ -329,3 +329,60 @@ def test_credit_card_page_mentioning_upi_is_not_upi_evidence():   # d20-app-1
                   "Set a separate UPI PIN for your RuPay credit card.", section="UPI on RuPay credit card")
     assert not intent.applicable(spont, {"upi"}, set())
     assert intent.applicable(spont, {"upi", "credit_card"}, set())
+
+
+# ---------------- laptop LLM-mode run fixes (Dec 20 evening) ----------------
+def test_advice_disclaimer_shown_once():
+    e = make_engine([chunk(10, "NPS", "https://www.au.bank.in/nps", "NPS is a retirement savings scheme.")],
+                    [ans("NPS is a retirement savings scheme [1].\nPlease note that I cannot give personal financial advice. "
+                         "Consult a financial advisor before deciding.")])
+    r = e.answer("Which investment should I choose for my retirement?")
+    assert r["answer"].lower().count("financial advice") == 1 and "advisor" not in r["answer"]
+    assert "NPS is a retirement savings scheme" in r["answer"]
+
+
+def test_cited_sentence_mentioning_advice_is_kept():
+    assert intent.strip_disclaimers("AU does not give investment advice on NPS [1].") == "AU does not give investment advice on NPS [1]."
+
+
+@pytest.mark.parametrize("text,months", [("For 2 years?", [24]), ("2 saal ke liye FD rate", [24]), ("1.5 years", [18]),
+                                          ("senior citizens 60 years and above", []), ("7 days", [])])
+def test_tenure_years_to_months(text, months):
+    assert [m for _, m in intent.tenure_months(text)] == months
+
+
+def test_followup_two_years_searches_month_ranges():                 # laptop run: "For 2 years?" gave no rate
+    e = make_engine([FD_RATES], [ans("For 2 years the rate is 7.25% p.a. for general customers [1].")])
+    r = e.answer("For 2 years?", FD_HISTORY)
+    assert "24 months" in e.index.queries[0][0] and "fixed deposit" in e.index.queries[0][0].lower()
+    assert "TENURE: 2 years = 24 months" in e.llm.prompts[-1][1]
+    assert r["status"] == "answered" and r["topic"]["products"] == ["fd"]
+
+
+class ByQueryIndex(FakeIndex):
+    """Returns credit-card pages first only when the query names credit cards (like a real narrowed search)."""
+    def search(self, queries, k=8, **kw):
+        self.queries.append(list(queries))
+        q = " ".join(queries).lower()
+        order = sorted(self.hits, key=lambda c: 0 if ("credit card" in q) == ("credit-card" in c["url"]) else 1)
+        return [{**c, "dense_cos": 0.8 - r * 0.01, "bm25_rank": r, "dense_rank": r} for r, c in enumerate(order[:k])]
+
+
+def test_comparison_gets_evidence_for_each_product():                # laptop run: FD vs credit card
+    fds = [chunk(20 + i, f"FD rates {i}", f"https://www.au.bank.in/interest-rates/fixed-deposit-{i}",
+                 f"FD slab {i}: 7.{i}0% p.a.", "rates") for i in range(8)]
+    e = make_engine(fds + [CC], [ans("FD: 7.00% p.a. [1]. Credit card: 3.49% per month [2].", (1, 2))])
+    e.index = ByQueryIndex(fds + [CC])
+    r = e.answer("FD vs credit card interest rate")
+    src_block = e.llm.prompts[-1][1].split("<conversation>")[0]
+    assert "AU Traverse Credit Card" in src_block, "credit card evidence must reach the model"
+    assert "COMPARISON:" in src_block
+    sub = intent.product_subquery("credit_card", "credit card", "FD vs credit card interest rate", {"fd", "credit_card"})
+    assert "revolving credit" in sub and "fd" not in sub.lower().split() and "vs" not in sub.split()
+    assert r["status"] == "answered"
+
+
+def test_compound_product_name_is_not_a_comparison():               # q18 regression in the Dec 20 rerun
+    assert not intent.is_comparison("What is the 5 year tax saving fixed deposit?", {"savings", "fd"})
+    assert intent.is_comparison("FD vs credit card interest rate", {"fd", "credit_card"})
+    assert intent.is_comparison("FD aur RD mein kya fark hai", {"fd", "rd"})

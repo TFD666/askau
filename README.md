@@ -173,7 +173,12 @@ Three delivery paths share one widget implementation (`packages/askau-widget/src
   `import "@askau/widget"` then `<askau-widget api-base-url="https://YOUR-ASKAU-HOST" site-id="your-site">`, or `mountAskAU({...})`.
   Not published to npm yet (`private: true`, licence not chosen); install locally with `npm install ./packages/askau-widget`.
 * **Complete system:** `docker compose up --build` (API, chat, admin, portal, mock content API and sync in one
-  container, state on a volume; optional Postgres via `--profile postgres`).
+  container, state on a volume; optional Postgres via `--profile postgres`, which needs `POSTGRES_PASSWORD` in
+  `.env`; plain `docker compose up` does not).
+  * Model download: by default the 2.3 GB bge-m3 model is baked into the image. If the machine already has it in its
+    Hugging Face cache, set `HF_CACHE=C:/Users/<you>/.cache/huggingface` (or `~/.cache/huggingface`) in `.env` so the
+    container reuses it, and `BAKE_MODEL=0` to skip baking it into the image. With `BAKE_MODEL=0` and no cache the
+    model downloads once into the `hf-cache` volume on first start. Light mode (`ASKAU_LIGHT=1`) needs no model.
 
 The chat itself always runs in a sandboxed iframe served by AskAU, isolated from the host page. Measured launcher
 size: 4.9 KB raw / 2.0 KB gzip (npm ESM), 5.8 KB raw / 2.3 KB gzip (hosted loader), unminified. The UC1 brief asks

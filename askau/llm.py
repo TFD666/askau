@@ -53,7 +53,7 @@ class LLM:
         fb = self.fallback or self.model
 
         def remaining() -> float:
-            return 1e9 if deadline is None else deadline - time.monotonic()
+            return 3600.0 if deadline is None else deadline - time.monotonic()
 
         def call(model: str) -> dict:
             b = dict(body, model=model)

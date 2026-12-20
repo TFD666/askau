@@ -193,3 +193,75 @@ OUT_OF_SCOPE_REPLY = {
     "hi": "मैं केवल AU Small Finance Bank के उत्पादों, सेवाओं, शुल्कों और सुरक्षित बैंकिंग के बारे में मदद कर सकता हूँ, इसलिए इसका जवाब नहीं दे सकता।",
     "hinglish": "Main sirf AU Small Finance Bank ke products, services, charges aur safe banking mein madad kar sakta hoon, isliye iska jawab nahi de sakta.",
 }
+
+
+# ---------- tenure normalisation (laptop LLM run, Dec 20: "For 2 years?" got no rate) ----------
+# AU rate tables list tenures as month ranges ("18 months 1 days to 24 months"), so a year-based question must
+# be translated to months before retrieval and before the model picks a row. Deterministic, no rates involved.
+TENURE_YEARS = re.compile(r"(\d+(?:\.\d+)?)\s*(?:-\s*)?(years?|yrs?|yr|saal|sal|varsh|वर्ष|साल)\b", re.I)
+
+
+def tenure_months(text: str) -> list[tuple[str, int]]:
+    out = []
+    for m in TENURE_YEARS.finditer(text or ""):
+        months = float(m.group(1)) * 12
+        if months.is_integer() and 0 < months <= 240:
+            out.append((m.group(0), int(months)))
+    return out
+
+
+def tenure_note(text: str) -> str:
+    t = tenure_months(text)
+    if not t:
+        return ""
+    pairs = "; ".join(f"{phrase} = {m} months" for phrase, m in t)
+    return (f"TENURE: {pairs}. Rate tables give tenures as month ranges (for example '18 months 1 days to 24 months'). "
+            "Use the row whose range includes that number of months, quote the row's tenure text and rate exactly, "
+            "and do not say the tenure is missing if a range covers it.")
+
+
+# ---------- multi-product comparisons (laptop LLM run: "FD vs credit card interest rate") ----------
+RATE_ASK = re.compile(r"\b(interest|rates?|byaj|charges?)\b|ब्याज", re.I)
+# How each product's site pages word "interest" when it is not called a rate (search hint only, not a fact)
+RATE_WORDING = {"credit_card": "charges on revolving credit finance charges per month",
+                "personal_loan": "interest rate per annum", "home_loan": "rate of interest",
+                "fd": "fixed deposit interest rates tenures", "savings": "savings account interest rates"}
+
+
+COMPARE_CUE = re.compile(r"\b(vs\.?|versus|or|and|compare[ds]?|comparison|difference|better|aur|ya|ki tulna)\b|या|और|तुलना", re.I)
+
+
+def is_comparison(text: str, products: set[str]) -> bool:
+    """Two or more products joined by a comparison or list word ("FD vs credit card", "FD and RD"); a compound
+    name such as "tax saving fixed deposit" is one product, not a comparison."""
+    return len(products) >= 2 and bool(COMPARE_CUE.search(text or ""))
+
+
+def product_subquery(product: str, label: str, text: str, all_products: set[str]) -> str:
+    """The user's question narrowed to one product: other compared products' names removed, product label added."""
+    q = text or ""
+    for p in all_products:
+        if p != product and p in PRODUCTS:
+            q = PRODUCTS[p].sub(" ", q)
+    q = re.sub(r"\b(vs\.?|versus|or|and|compare[ds]?|comparison|difference between|between)\b", " ", q, flags=re.I)
+    extra = RATE_WORDING.get(product, "") if RATE_ASK.search(text or "") else ""
+    return re.sub(r"\s+", " ", f"{label} {q} {extra}").strip()
+
+
+# ---------- duplicate advice disclaimers (laptop LLM run: disclaimer shown twice) ----------
+DISCLAIMER = re.compile(
+    r"(personal|financial|investment)\s+(financial\s+)?advi[cs]e|consult\s+(a|an|your)\s+\w*\s*(advis[eo]r|expert|planner)|"
+    r"(can(not|'t|’t)|unable to|do not|don't)\s+(recommend|advise|suggest)|not\s+(a\s+)?(financial\s+)?advi[cs]e|"
+    r"सलाह\s*नहीं|advice\s+nahi", re.I)
+
+
+def strip_disclaimers(answer: str) -> str:
+    """Removes the model's own uncited advice disclaimers; the fixed ADVICE_NOTE is added once by the engine."""
+    lines = []
+    for line in (answer or "").split("\n"):
+        parts = re.split(r"(?<=[.!?।])\s+", line)
+        keep = [x for x in parts if not (DISCLAIMER.search(x) and not re.search(r"\[\d+\]", x))]
+        new = " ".join(keep).strip()
+        if new or not line.strip():
+            lines.append(new if line.strip() else line)
+    return "\n".join(lines).strip()

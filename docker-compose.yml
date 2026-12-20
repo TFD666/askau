@@ -3,16 +3,22 @@
 # Optional Postgres session store:  docker compose --profile postgres up --build
 #   and set ASKAU_DATABASE_URL=postgresql://askau:${POSTGRES_PASSWORD}@postgres:5432/askau in .env
 # Light mode for weak machines: set ASKAU_LIGHT=1 in .env (no embedding model; lexical retrieval only).
+# Model cache: by default a named volume (hf-cache). To reuse a model already on this machine, set in .env
+#   HF_CACHE=C:/Users/<you>/.cache/huggingface   (or ~/.cache/huggingface)   and optionally BAKE_MODEL=0
+#   to skip baking the 2.3 GB model into the image.
 services:
   askau:
-    build: .
+    build:
+      context: .
+      args:
+        BAKE_MODEL: ${BAKE_MODEL:-1}
     ports: ["8000:8000"]
     env_file: [.env]
     environment:
       ASKAU_ENV: ${ASKAU_ENV:-development}
     read_only: true
     tmpfs: [/tmp]
-    volumes: ["askau-state:/app/state"]
+    volumes: ["askau-state:/app/state", "${HF_CACHE:-hf-cache}:/models"]
     mem_limit: 4g
     restart: unless-stopped
   postgres:
@@ -21,9 +27,12 @@ services:
     environment:
       POSTGRES_USER: askau
       POSTGRES_DB: askau
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # ':-' so plain `docker compose up` works without it (this service is profile-only); the postgres image
+      # itself refuses to initialise with an empty password, so the check still happens when the profile is used
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes: ["askau-pg:/var/lib/postgresql/data"]
     restart: unless-stopped
 volumes:
   askau-state:
   askau-pg:
+  hf-cache:
